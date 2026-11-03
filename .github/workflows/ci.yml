@@ -333,3 +333,20 @@ jobs:
           # With Chromium installed + CHROMOTE_CHROME set, the skip guards in
           # test-shinytest2-golden-path.R don't fire — the 4 AppDriver tests run.
           Rscript tests/testthat.R                          # 4 AppDriver tests expected to run
+
+  # ── Runner pin guard ────────────────────────────────────────────────────
+  # ubuntu-latest moved from 24.04 to 26.04 in Oct-Nov 2026 and broke an R
+  # build in another repo. Every job must name an exact image; this job fails
+  # if any workflow uses a moving "-latest" runner label.
+  runner-pin-guard:
+    name: Runner pin guard                                   # label shown in the Actions UI
+    runs-on: ubuntu-24.04        # pinned: proven on 24.04, 26.04 not yet trialled; never ubuntu-latest (guard job)
+    steps:
+      - uses: actions/checkout@v6                                     # check out the workflow files
+      - name: Fail on moving runner labels                   # the fail-safe check
+        run: |                                               # bash step
+          echo "::notice::Runner image $ImageOS $ImageVersion"   # record which image ran
+          if grep -rnE '^[^#]*(ubuntu|windows|macos)-latest' .github/workflows; then  # any -latest label outside a comment (runs-on or matrix)?
+            echo "::error::Pin runners to an exact image (e.g. ubuntu-24.04), never *-latest"   # explain the failure
+            exit 1                                           # fail the job
+          fi                                                 # end of check
