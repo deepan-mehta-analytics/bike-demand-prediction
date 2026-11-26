@@ -29,3 +29,5 @@ docs/superpowers/
 
 # internal status doc — local reference only, not for public repo
 PROJECT-STATUS.md
+# private interview-prep reports — local reference only, never published
+/interview-notes/
