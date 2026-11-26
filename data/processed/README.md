@@ -31,12 +31,13 @@ These datasets are optimised for machine learning and downstream analytics.
 
 ### 2. `model.csv`
 
-- Final dataset used for the IBM Capstone Shiny deployment model
-- Provided by IBM Skills Network; serves as the linear-model coefficient table consumed by `shiny_app/model_prediction.R`
+- Linear-model coefficient table for the IBM Capstone Shiny deployment model (33 rows × 2 columns: `Variable`, `Coef`)
+- Provided by IBM Skills Network; consumed by `shiny_app/model_prediction.R` when `USE_FASTAPI=false`, and as the fallback when the FastAPI service is unreachable
 - Includes:
-  - Selected features relevant for prediction
-  - Encoded categorical variables
-  - Scaled / normalised inputs (if applicable)
+  - Intercept and weather coefficients (temperature, humidity, wind speed, visibility)
+  - Per-season offsets
+  - 24 per-hour offsets
+- Not a generated output — supplied as-is; `Dockerfile.shiny` copies it into the image and CI copies it into `shiny_app/` before tests
 
 ---
 
