@@ -73,8 +73,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6                          # clone repo at current ref
 
+      - name: Refresh apt package lists
+        # cache-apt-pkgs only refreshes lists older than 5 min, but a new runner's lists date from
+        # image build time; on a cache miss that fetched a superseded libheif-dev (404) and broke
+        # the install (2026-11-26). Refreshing first costs ~10 s and keeps cache misses safe.
+        run: sudo apt-get update
+
       - name: Install system dependencies
-        uses: awalsh128/cache-apt-pkgs-action@latest     # caches .deb files in GHA cache; dpkg-installs on hit (no network)
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.3     # pinned (was @latest; v2.0.0 shipped 2026-11-24); caches .deb files, dpkg-installs on hit
         with:
           packages: >-
             libcurl4-openssl-dev libssl-dev libxml2-dev
@@ -187,8 +193,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6                         # clone repo at current ref
 
+      - name: Refresh apt package lists
+        # Same reason as r-check: keeps a cache miss from fetching superseded .deb versions (404).
+        run: sudo apt-get update
+
       - name: Install system dependencies
-        uses: awalsh128/cache-apt-pkgs-action@latest     # caches .deb files in GHA cache; dpkg-installs on hit
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.3     # pinned (was @latest); caches .deb files in GHA cache; dpkg-installs on hit
         with:
           packages: >-
             libcurl4-openssl-dev libssl-dev libxml2-dev
@@ -277,7 +287,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y chromium-browser
 
       - name: Install system dependencies
-        uses: awalsh128/cache-apt-pkgs-action@latest       # caches .deb files; dpkg-installs on hit
+        uses: awalsh128/cache-apt-pkgs-action@v1.6.3       # pinned (was @latest); lists already refreshed by the Chromium step
         with:
           packages: >-
             libcurl4-openssl-dev libssl-dev libxml2-dev
