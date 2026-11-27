@@ -156,6 +156,73 @@ top_features <- function(fi, city, n = 6) {                                # a c
              stringsAsFactors = FALSE)
 }
 
+# ── Operator: rebalancing suggestions (2026-11-27) ────────────────────────────
+# Real operators set a target fill level per station from a demand forecast,
+# then route vans from stations with spare bikes to stations that need them.
+# We have a city-level forecast (not per station), so the target is city-wide:
+# 50%, raised to 60% before a High-demand slot, lowered to 40% before a Low one.
+target_fill <- function(next_level) {
+  if (is.na(next_level) || length(next_level) == 0) return(0.5)            # unknown → middle
+  switch(next_level, large = 0.6, small = 0.4, 0.5)                        # High / Low / otherwise
+}
+
+haversine_km <- function(lat1, lon1, lat2, lon2) {                         # great-circle distance in km (vectorised)
+  to_rad <- pi / 180                                                       # degrees → radians
+  dlat <- (lat2 - lat1) * to_rad                                           # latitude difference
+  dlon <- (lon2 - lon1) * to_rad                                           # longitude difference
+  a <- sin(dlat / 2)^2 + cos(lat1 * to_rad) * cos(lat2 * to_rad) * sin(dlon / 2)^2  # haversine term
+  6371 * 2 * atan2(sqrt(a), sqrt(1 - a))                                   # Earth radius × central angle
+}
+
+suggest_moves <- function(stations, target = 0.5, n = 5) {
+  empty_moves   <- data.frame(to = character(0), to_bikes = integer(0), to_capacity = integer(0),
+                              needed = numeric(0), from = character(0), spare = numeric(0),
+                              bikes = numeric(0), km = numeric(0),
+                              to_lat = numeric(0), to_lng = numeric(0), from_lat = numeric(0), from_lng = numeric(0),
+                              stringsAsFactors = FALSE)                    # typed zero-row result
+  empty_sources <- data.frame(station = character(0), spare = numeric(0), bikes = integer(0),
+                              capacity = integer(0), stringsAsFactors = FALSE)
+  if (is.null(stations) || nrow(stations) == 0) return(list(moves = empty_moves, sources = empty_sources))
+
+  goal  <- ceiling(target * stations$CAPACITY)                             # bikes each station should hold
+  need  <- goal - stations$AVAILABLE_BIKES                                 # >0 = needs bikes, <0 = has spare
+  needy <- stations[need > 0, , drop = FALSE]                              # stations below target
+  needy$needed <- need[need > 0]                                           # how many each needs
+  needy <- needy[order(-needy$needed, needy$AVAILABLE_BIKES), , drop = FALSE]  # most needed first; ties → emptier first
+  needy <- utils::head(needy, n)                                           # top n
+  spare <- stations[need < 0, , drop = FALSE]                              # stations above target
+  spare$spare <- -need[need < 0]                                           # how many each can give
+  spare <- spare[order(-spare$spare), , drop = FALSE]                      # most spare first
+
+  sources <- data.frame(station = spare$STATION_NAME, spare = spare$spare,
+                        bikes = spare$AVAILABLE_BIKES, capacity = spare$CAPACITY,
+                        stringsAsFactors = FALSE)                          # full source ranking
+  used <- rep(FALSE, nrow(spare))                                          # each source is used once
+  rows <- lapply(seq_len(nrow(needy)), function(i) NULL)                   # placeholder list
+  for (i in seq_len(nrow(needy))) {                                        # pair in rank order (greedy)
+    s <- needy[i, ]                                                        # station needing bikes
+    free <- which(!used)                                                   # sources not yet assigned
+    if (length(free) == 0) {                                               # nothing left to take from
+      rows[[i]] <- data.frame(to = s$STATION_NAME, to_bikes = s$AVAILABLE_BIKES, to_capacity = s$CAPACITY,
+                              needed = s$needed, from = NA_character_, spare = NA_real_, bikes = NA_real_,
+                              km = NA_real_, to_lat = s$LAT, to_lng = s$LNG, from_lat = NA_real_,
+                              from_lng = NA_real_, stringsAsFactors = FALSE)
+      next
+    }
+    d <- haversine_km(s$LAT, s$LNG, spare$LAT[free], spare$LNG[free])     # distance to each free source
+    j <- free[which.min(d)]                                                # nearest free source
+    used[j] <- TRUE                                                        # take it out of the pool
+    rows[[i]] <- data.frame(to = s$STATION_NAME, to_bikes = s$AVAILABLE_BIKES, to_capacity = s$CAPACITY,
+                            needed = s$needed, from = spare$STATION_NAME[j], spare = spare$spare[j],
+                            bikes = min(s$needed, spare$spare[j]),         # move what the source can give
+                            km = round(min(d), 2), to_lat = s$LAT, to_lng = s$LNG,
+                            from_lat = spare$LAT[j], from_lng = spare$LNG[j], stringsAsFactors = FALSE)
+  }
+  moves <- if (length(rows) == 0) empty_moves else do.call(rbind, rows)    # one row per suggested move
+  rownames(moves) <- NULL                                                  # clean row names
+  list(moves = moves, sources = utils::head(sources, n))                   # top-n of each
+}
+
 # ── Demand selector: which level is picked after a button click ───────────────
 # One level at a time: clicking a level picks it, clicking the picked level
 # again clears the choice (NULL = show everything).
