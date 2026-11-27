@@ -419,7 +419,7 @@ shinyUI(
                           # City comparison bar chart
                           tags$div(class = "chart-card",
                                    tags$div(class = "chart-header",
-                                            tags$span("Peak Demand by City — Next 24h"),
+                                            tags$span("How Busy Each City Is Now"),
                                             actionButton("expand_compare", "", class = "btn-expand",
                                                          icon("fullscreen", lib = "glyphicon"),
                                                          title = "Expand chart"
@@ -488,26 +488,19 @@ shinyUI(
                                    )
                           ),
                           
-                          # Humidity chart — click any point to inspect humidity & predicted bikes
+                          # "What drives demand" (2026-11-27, replaces Humidity vs Demand) — model factor weights
                           tags$div(class = "chart-card",
                                    tags$div(class = "chart-header",
-                                            tags$span("Humidity vs Demand — 24h"),
+                                            tags$span("What Drives Demand"),
                                             actionButton("expand_humidity", "", class = "btn-expand",
                                                          icon("fullscreen", lib = "glyphicon"),
                                                          title = "Expand chart"
                                             )
                                    ),
-                                   # click = "humidity_click" captures click coordinates into input$humidity_click
-                                   plotOutput("humidity_pred_chart", height = "190px", click = "humidity_click"),
-                                   tags$div(style = "margin-top:7px;",
-                                            tags$p(style = "font-size:10px; color:#333; margin-bottom:3px;",
-                                                   tags$i(class="glyphicon glyphicon-hand-up", style="margin-right:3px;"),
-                                                   "Click a point to inspect:"
-                                            ),
-                                            tags$div(class = "click-output",
-                                                     verbatimTextOutput("humidity_click_output")
-                                            )
-                                   )
+                                   # Output id kept from the old humidity chart so modal + tests stay wired
+                                   plotOutput("humidity_pred_chart", height = "190px"),
+                                   tags$p(style = "font-size:11px; color:#333; margin:6px 0 0;",
+                                          "From the city's trained forecast model: the bigger the bar, the more that factor shapes the forecast.")
                           )
                         )
                         

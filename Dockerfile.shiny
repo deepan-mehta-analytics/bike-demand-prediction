@@ -71,6 +71,9 @@ COPY data/processed/model.csv     model.csv
 # city list with lat/lng coordinates
 COPY data/raw/selected_cities.csv selected_cities.csv
 
+# Per-city model factor weights for the "What drives demand" chart (exported by the ML repo, 2026-11-27).
+COPY data/processed/feature_importance.csv feature_importance.csv
+
 # Shiny default port
 EXPOSE 3838
 

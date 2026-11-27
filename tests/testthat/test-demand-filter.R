@@ -52,6 +52,12 @@ test_that("level_slots_popup lists only the times and predictions it is given, i
   expect_match(html, "410 bikes/hr")                                       # rounded prediction shown
 })
 
+test_that("level_slots_popup shows times in the city's local zone when tz is given", {
+  t <- as.POSIXct("2026-11-27 03:00", tz = "UTC")                          # 03:00 UTC
+  html <- level_slots_popup("Seoul", "large", t, 5000, tz = "Asia/Seoul")  # Seoul popup
+  expect_match(html, "12:00 KST", fixed = TRUE)                            # 03:00 UTC = 12:00 KST
+})
+
 test_that("level_slots_popup does not pad short numbers", {
   times <- as.POSIXct(c("2026-11-27 00:00", "2026-11-27 03:00"), tz = "UTC")  # two slots
   html  <- level_slots_popup("Paris", "small", times, c(36, 9))            # one- and two-digit predictions

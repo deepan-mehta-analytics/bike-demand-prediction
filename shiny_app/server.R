@@ -175,14 +175,20 @@ shinyServer(function(input, output, session) {
   cities_max_bike <- reactive({
     city_weather_bike_df() %>%                                   # read latest weather frame
       group_by(CITY_ASCII, LAT, LNG) %>%
+      # ORDER MATTERS: summarise() lets later expressions see columns created
+      # earlier in the same call, so every per-slot lookup must come BEFORE
+      # BIKE_PREDICTION is overwritten by the peak (fixed 2026-11-27; the old
+      # order made "level at peak" and the popups read the first slot instead).
       summarise(
-        BIKE_PREDICTION       = max(BIKE_PREDICTION, na.rm = TRUE),               # peak slot demand
-        BIKE_PREDICTION_LEVEL = BIKE_PREDICTION_LEVEL[which.max(BIKE_PREDICTION)],# level at peak
         CURRENT_LEVEL         = current_slot_level(BIKE_PREDICTION_LEVEL, FORECASTDATETIME_DT),  # level right now — drives the All-map filter (peak level is always "large")
-        LABEL                 = LABEL[which.max(BIKE_PREDICTION)],                 # map popup (short)
-        DETAILED_LABEL        = DETAILED_LABEL[which.max(BIKE_PREDICTION)],        # map popup (full)
+        CURRENT_PREDICTION    = BIKE_PREDICTION[which.min(FORECASTDATETIME_DT)],  # demand in the current (earliest) slot
+        LABEL                 = LABEL[which.max(BIKE_PREDICTION)],                 # map popup (short) at the peak slot
+        DETAILED_LABEL        = DETAILED_LABEL[which.max(BIKE_PREDICTION)],        # map popup (full) at the peak slot
+        BIKE_PREDICTION_LEVEL = BIKE_PREDICTION_LEVEL[which.max(BIKE_PREDICTION)],# level at peak
+        BIKE_PREDICTION       = max(BIKE_PREDICTION, na.rm = TRUE),               # peak slot demand — LAST, it overwrites the column
         .groups               = "drop"
-      )
+      ) %>%
+      mutate(PCT_OF_PEAK = pct_of_peak(CURRENT_PREDICTION, BIKE_PREDICTION))  # how busy now vs its own peak (scale-free)
   })
 
   # ── Feed state + live station data ──────────────────────────────────────────
@@ -335,7 +341,8 @@ shinyServer(function(input, output, session) {
     level_slots() %>%                                                        # slots at the picked level
       group_by(CITY_ASCII, LAT, LNG) %>%                                     # one marker per city
       summarise(POPUP = level_slots_popup(first(CITY_ASCII), selected_level(),  # popup: when + how many
-                                          FORECASTDATETIME_DT, BIKE_PREDICTION),
+                                          FORECASTDATETIME_DT, BIKE_PREDICTION,
+                                          tz = city_timezone(first(CITY_ASCII))),  # F1: times in the city's local zone
                 .groups = "drop")
   })
 
@@ -448,7 +455,8 @@ shinyServer(function(input, output, session) {
         level_word <- c(small = "Low", medium = "Medium", large = "High")[[selected_level()]]  # plain word for the empty case
         popup_html <- if (nrow(slots) > 0) {                               # the city reaches that level
           level_slots_popup(input$city_dropdown, selected_level(),         # list its times + predicted bikes
-                            slots$FORECASTDATETIME_DT, slots$BIKE_PREDICTION)
+                            slots$FORECASTDATETIME_DT, slots$BIKE_PREDICTION,
+                            tz = city_timezone(input$city_dropdown))         # F1: local times
         } else {                                                           # it never does in the next 24 h
           paste0("<b>", input$city_dropdown, "</b><br>No ", level_word, "-demand slots in the next 24 h")  # say so
         }
@@ -471,21 +479,24 @@ shinyServer(function(input, output, session) {
   build_compare_chart <- function(data, fmt_start, fmt_end) {   # fmt_start/fmt_end passed by caller
     level_colours <- c("small" = "#43ac6a", "medium" = "#e99002", "large" = "#f04124")
     
-    ggplot(data, aes(x    = reorder(CITY_ASCII, BIKE_PREDICTION),
-                     y    = BIKE_PREDICTION,
-                     fill = BIKE_PREDICTION_LEVEL)) +
+    # Raw numbers are not comparable across cities (Paris = per-station average,
+    # others = city totals), so bars show demand NOW as % of each city's own peak.
+    ggplot(data, aes(x    = reorder(CITY_ASCII, PCT_OF_PEAK),   # busiest-now at the top
+                     y    = PCT_OF_PEAK,                         # 0-100 % of the city's own 24 h peak
+                     fill = CURRENT_LEVEL)) +                    # level right now (not at the peak, which is always High)
       geom_col(width = 0.6, show.legend = FALSE) +
-      geom_text(aes(label = scales::comma(BIKE_PREDICTION)),
+      geom_text(aes(label = paste0(PCT_OF_PEAK, "%")),            # e.g. "64%"
                 hjust = -0.15, size = 3.2, color = "#333") +
       scale_fill_manual(values = level_colours) +
-      scale_y_continuous(expand   = expansion(mult = c(0, 0.25)),
-                         labels   = scales::comma) +
+      scale_y_continuous(expand = expansion(mult = c(0, 0.25)),  # room for the labels
+                         limits = c(0, 100)) +                   # same 0-100 scale for every city
       coord_flip() +
       labs(
-        title    = "Peak Predicted Demand — Next 24 Hours",
-        subtitle = paste0(fmt_start, "  \u2192  ", fmt_end),
+        title    = "How Busy Each City Is Now",
+        subtitle = paste0("Demand now as % of each city's own peak in the next 24 h\n",
+                          fmt_start, "  \u2192  ", fmt_end),
         x        = NULL,
-        y        = "Predicted Bikes (peak slot)"
+        y        = "% of the city's 24-hour peak"
       ) +
       theme_minimal() +
       theme(
@@ -507,7 +518,7 @@ shinyServer(function(input, output, session) {
     showModal(modalDialog(
       title = tags$span(
         tags$i(class = "glyphicon glyphicon-stats", style = "margin-right:8px; color:#008cba;"),
-        paste0("Peak Demand — All Cities — Next 24 Hours")
+        paste0("How Busy Each City Is Now — % of Its Own 24-Hour Peak")
       ),
       tags$div(class = "modal-chart-body",
                plotOutput("city_compare_chart_modal", height = "430px")),
@@ -525,28 +536,35 @@ shinyServer(function(input, output, session) {
   # City summary table — sorted highest demand first, with coloured level badges
   output$city_summary_table <- renderUI({
     tbl <- cities_max_bike() %>%                                 # () — reactive
-      arrange(desc(BIKE_PREDICTION)) %>%
-      select(CITY_ASCII, BIKE_PREDICTION, BIKE_PREDICTION_LEVEL)
-    
-    rows <- apply(tbl, 1, function(row) {
-      level       <- row["BIKE_PREDICTION_LEVEL"]
-      badge_class <- paste0("badge-", level)
-      label       <- switch(level, small = "Low", medium = "Medium", large = "High")
+      arrange(desc(PCT_OF_PEAK)) %>%                             # busiest-now first
+      select(CITY_ASCII, PCT_OF_PEAK, BIKE_PREDICTION, CURRENT_LEVEL)
+
+    rows <- lapply(seq_len(nrow(tbl)), function(i) {             # one table row per city
+      level <- tbl$CURRENT_LEVEL[i]                              # level right now
+      label <- switch(level, small = "Low", medium = "Medium", large = "High")  # plain word
+      peak  <- scales::comma(round(tbl$BIKE_PREDICTION[i]))      # raw 24 h peak
+      if (tbl$CITY_ASCII[i] == "Paris") peak <- paste0(peak, "*") # Paris uses a different scale (footnote)
       tags$tr(
-        tags$td(row["CITY_ASCII"]),
-        tags$td(scales::comma(as.numeric(row["BIKE_PREDICTION"]))),
-        tags$td(tags$span(class = badge_class, label))
+        tags$td(tbl$CITY_ASCII[i]),                              # city
+        tags$td(paste0(tbl$PCT_OF_PEAK[i], "%")),                # now vs own peak
+        tags$td(peak),                                           # raw peak, bikes/hr
+        tags$td(tags$span(class = paste0("badge-", level), label))  # Low / Medium / High now
       )
     })
-    
-    tags$table(
-      class = "summary-table",
-      tags$thead(tags$tr(
-        tags$th("City"),
-        tags$th("Peak (24h)"),   # Updated column header
-        tags$th("Demand")
-      )),
-      tags$tbody(rows)
+
+    tagList(
+      tags$table(
+        class = "summary-table",
+        tags$thead(tags$tr(
+          tags$th("City"),
+          tags$th("Now"),                                        # % of own peak
+          tags$th("Peak (24h)"),                                 # raw bikes/hr
+          tags$th("Demand now")                                  # level of the current slot
+        )),
+        tags$tbody(rows)
+      ),
+      tags$p(style = "font-size:11px; color:#333; margin:6px 0 0;",  # footnote for Paris
+             "* Paris forecasts are an average per station, not a city total, so its peak is not comparable with other cities. The % column is.")
     )
   })
   
@@ -558,14 +576,28 @@ shinyServer(function(input, output, session) {
   # Prepare selected city data — already limited to 8 slots from the API.
   # FORECASTDATETIME_DT was parsed globally above; TIME_INDEX labels each slot.
   selected_city_data <- reactive({
+    tz <- city_timezone(input$city_dropdown)                       # F1: the city's own time zone
     city_weather_bike_df() %>%                                     # () — reactive expression
       filter(CITY_ASCII == input$city_dropdown) %>%
       mutate(
         TIME_INDEX  = row_number(),
-        # Format x-axis labels as HH:MM (time of day) since we're within 24h
-        TIME_LABEL  = format(FORECASTDATETIME_DT, "%H:%M")
+        LOCAL_DT    = lubridate::with_tz(FORECASTDATETIME_DT, tz), # same instant, shown in local time on the x-axis
+        TIME_LABEL  = format(LOCAL_DT, "%H:%M")                    # local HH:MM label
       )
   })
+
+  # x-axis title naming the city's local time zone, e.g. "Time of day (Seoul, KST)"
+  local_axis_title <- function(df) {
+    paste0("Time of day (", unique(df$CITY_ASCII)[1], ", ", unique(df$TZ_ABBR)[1], ")")
+  }
+
+  # Tertile cut-offs used for Low / Medium / High (same rule as calculate_bike_prediction_level)
+  level_bands <- function(pred) {
+    q <- stats::quantile(pred, c(0.33, 0.67), na.rm = TRUE, names = FALSE)  # the two cut-offs
+    data.frame(level = c("small", "medium", "large"),                      # one band per level
+               ymin  = c(-Inf, q[1], q[2]),                                # band bottoms
+               ymax  = c(q[1], q[2], Inf))                                 # band tops
+  }
   
   
   # ── Chart builder functions ───────────────────────────────────────────────
@@ -574,7 +606,14 @@ shinyServer(function(input, output, session) {
   
   build_temp_chart <- function(df, fmt_start, fmt_end) {         # fmt_start/fmt_end passed by caller
     city <- unique(df$CITY_ASCII)[1]                            # city name for chart title
-    ggplot(df, aes(x = FORECASTDATETIME_DT, y = TEMPERATURE)) +
+    rain_max <- max(c(df$RAIN_MM_3H, 1), na.rm = TRUE)          # rain scale top (at least 1 mm so dry days still draw)
+    base     <- floor(min(df$TEMPERATURE, na.rm = TRUE)) - 2    # rain bars start below the coldest point
+    k        <- (max(df$TEMPERATURE, na.rm = TRUE) - base) / rain_max * 0.5  # bars use up to half the temperature range
+    rain_df  <- df %>% mutate(ymin = base, ymax = base + RAIN_MM_3H * k)     # bar extents in temperature units
+    ggplot(df, aes(x = LOCAL_DT, y = TEMPERATURE)) +            # F1: x in the city's local time
+      geom_rect(data = rain_df,                                  # rain bars under the line (item 6)
+                aes(xmin = LOCAL_DT - 3600, xmax = LOCAL_DT + 3600, ymin = ymin, ymax = ymax),
+                inherit.aes = FALSE, fill = "#7fb3d5", alpha = 0.7) +
       geom_line(color = "#008cba", linewidth = 0.9) +
       geom_point(color = "#004e7c", size = 2.5) +
       geom_text(aes(label = paste0(round(TEMPERATURE, 1), "\u00b0C")),
@@ -586,11 +625,14 @@ shinyServer(function(input, output, session) {
           build_data_source_subtitle_line(unique(df$data_source)[1], Sys.time()),
           sep = "\n"                                             # 2-line subtitle
         ),
-        x        = "Time of Day (UTC)",
+        x        = local_axis_title(df),                          # F1: e.g. "Time of day (Seoul, KST)"
         y        = "Temperature (\u00b0C)"
       ) +
-      # Format x-axis as HH:MM — appropriate for a 24-hour window
-      scale_x_datetime(date_labels = "%H:%M", date_breaks = "3 hours") +
+      # Secondary axis reads the rain bars back in mm per 3 hours (item 6)
+      scale_y_continuous(sec.axis = sec_axis(~ (. - base) / k, name = "Rain (mm / 3 h)")) +
+      # Format x-axis as HH:MM in the city's local time, one tick per forecast slot
+      scale_x_datetime(date_labels = "%H:%M", breaks = df$LOCAL_DT,
+                       timezone = city_timezone(city)) +
       theme_minimal() +
       theme(
         plot.title    = element_text(face = "bold", size = 12, color = "#004e7c"),
@@ -601,11 +643,19 @@ shinyServer(function(input, output, session) {
       )
   }
   
-  build_bike_chart <- function(df, fmt_start, fmt_end) {         # fmt_start/fmt_end passed by caller
-    city <- unique(df$CITY_ASCII)[1]                            # city name for chart title
-    ggplot(df, aes(x = FORECASTDATETIME_DT, y = BIKE_PREDICTION)) +
+  build_bike_chart <- function(df, fmt_start, fmt_end, picked = NULL) {  # picked = level chosen with the demand buttons (or NULL)
+    city  <- unique(df$CITY_ASCII)[1]                           # city name for chart title
+    bands <- level_bands(df$BIKE_PREDICTION)                    # Low / Medium / High cut-offs (item 4)
+    band_fill <- c(small = "#43ac6a", medium = "#e99002", large = "#f04124")  # same colours as the map
+    hits  <- if (is.null(picked)) df[0, ] else df[df$BIKE_PREDICTION_LEVEL == picked, ]  # slots at the picked level
+    ggplot(df, aes(x = LOCAL_DT, y = BIKE_PREDICTION)) +        # F1: x in the city's local time
+      geom_rect(data = bands, aes(ymin = ymin, ymax = ymax, fill = level),  # background level bands
+                xmin = -Inf, xmax = Inf, inherit.aes = FALSE, alpha = 0.10, show.legend = FALSE) +
+      scale_fill_manual(values = band_fill) +
       geom_line(color = "#43ac6a", linewidth = 0.9) +
       geom_point(color = "#2d7a4a", size = 2.5) +
+      geom_point(data = hits, shape = 21, size = 5, stroke = 1.4,     # picked-level slots: large outlined ring
+                 colour = "#004e7c", fill = NA) +
       geom_text(aes(label = scales::comma(round(BIKE_PREDICTION))),
                 vjust = -0.9, size = 3, color = "#333") +
       labs(
@@ -616,10 +666,12 @@ shinyServer(function(input, output, session) {
           build_engine_subtitle_line(),                          # C1: engine indicator (FastAPI RF vs local linear)
           sep = "\n"                                             # 3-line subtitle
         ),
-        x        = "Time of Day (UTC)",
-        y        = "Predicted Bikes"
+        x        = local_axis_title(df),                          # F1: city-local time axis
+        y        = "Predicted Bikes",
+        caption  = "Bands: Low / Medium / High for this city\nRinged: the level picked with the demand buttons"
       ) +
-      scale_x_datetime(date_labels = "%H:%M", date_breaks = "3 hours") +
+      scale_x_datetime(date_labels = "%H:%M", breaks = df$LOCAL_DT,          # one tick per forecast slot
+                       timezone = city_timezone(city)) +
       theme_minimal() +
       theme(
         plot.title    = element_text(face = "bold", size = 12, color = "#2d7a4a"),
@@ -630,19 +682,27 @@ shinyServer(function(input, output, session) {
       )
   }
   
-  build_humidity_chart <- function(df) {
-    city <- unique(df$CITY_ASCII)[1]
-    ggplot(df, aes(x = HUMIDITY, y = BIKE_PREDICTION)) +
-      geom_point(color = "#004e7c", alpha = 0.8, size = 3.5) +
-      geom_smooth(method  = "lm",                                           # C2: linear; 8 points don't support poly(4)
-                  color   = "red",
-                  fill    = "lightpink",
-                  alpha   = 0.3) +
+  # Item 5a (2026-11-27): "What drives demand" replaces the humidity scatter
+  # (a straight line through 8 points said little). Factor weights come from
+  # the ML repo's trained models (reports/feature_importance.csv).
+  FEATURE_IMPORTANCE <- load_feature_importance()                   # loaded once per session; small table
+
+  build_humidity_chart <- function(df) {                            # name kept so outputs/modals stay wired
+    city <- unique(df$CITY_ASCII)[1]                                # selected city
+    top  <- top_features(FEATURE_IMPORTANCE, city, n = 6)           # its 6 biggest factors, plain labels
+    if (nrow(top) == 0) {                                           # table missing \u2192 say so instead of erroring
+      return(ggplot() + annotate("text", x = 0, y = 0, label = "Model factor data not available") + theme_void())
+    }
+    ggplot(top, aes(x = reorder(label, percent), y = percent)) +    # biggest factor at the top
+      geom_col(fill = "#008cba", width = 0.65) +                    # one bar per factor
+      geom_text(aes(label = paste0(percent, "%")), hjust = -0.15, size = 3.2, color = "#333") +  # weight label
+      coord_flip() +
+      scale_y_continuous(limits = c(0, max(top$percent) * 1.25)) +  # room for labels
       labs(
-        title    = paste("Humidity vs Demand \u2014", city),
-        subtitle = "Linear trend across 8 forecast slots",                   # C2: subtitle reflects fit honestly
-        x        = "Humidity (%)",
-        y        = "Predicted Bikes"
+        title    = paste("What Drives Demand \u2014", city),
+        subtitle = "Share of the forecast model's decisions explained by each factor",
+        x        = NULL,
+        y        = "% of model weight"
       ) +
       theme_minimal() +
       theme(
@@ -667,10 +727,11 @@ shinyServer(function(input, output, session) {
   bike_chart_obj <- reactive({                                       # bike demand forecast; invalidates on city/timer change
     req(input$city_dropdown != "All")
     w <- forecast_window()                                           # read current window strings
-    build_bike_chart(selected_city_data(), w$fmt_start, w$fmt_end)  # pass fmt args explicitly
+    build_bike_chart(selected_city_data(), w$fmt_start, w$fmt_end,  # pass fmt args explicitly
+                     picked = selected_level())                      # item 4: ring the slots at the picked level
   })
 
-  humidity_chart_obj <- reactive({                                   # humidity vs demand scatter
+  humidity_chart_obj <- reactive({                                   # "What drives demand" chart (item 5a; output name kept)
     req(input$city_dropdown != "All")
     build_humidity_chart(selected_city_data())
   })
@@ -706,8 +767,8 @@ shinyServer(function(input, output, session) {
 
   output$modal_title_humidity <- renderUI({
     tags$span(
-      tags$i(class="glyphicon glyphicon-tint", style="margin-right:8px; color:#004e7c;"),
-      paste("Humidity vs Demand — 24h —", input$city_dropdown)    # reactive city name in title
+      tags$i(class="glyphicon glyphicon-tasks", style="margin-right:8px; color:#004e7c;"),
+      paste("What Drives Demand —", input$city_dropdown)          # reactive city name in title
     )
   })
   
@@ -723,9 +784,9 @@ shinyServer(function(input, output, session) {
   output$temp_click_output <- renderText({
     click <- input$temp_click
     if (is.null(click)) return("Click a point on the chart above.")
-    clicked_time <- as.POSIXct(click$x, origin = "1970-01-01", tz = "UTC")
+    clicked_time <- as.POSIXct(click$x, origin = "1970-01-01", tz = "UTC")  # click position as an instant
     paste0(
-      "Time=", format(clicked_time, "%H:%M UTC"),
+      "Time=", format(clicked_time, "%H:%M %Z", tz = city_timezone(input$city_dropdown)),  # F1: city-local time
       "\nTemperature=", round(click$y, 1), " °C"
     )
   })
@@ -735,9 +796,9 @@ shinyServer(function(input, output, session) {
   output$bike_click_output <- renderText({
     click <- input$bike_click
     if (is.null(click)) return("Click a point on the chart above.")
-    clicked_time <- as.POSIXct(click$x, origin = "1970-01-01", tz = "UTC")
+    clicked_time <- as.POSIXct(click$x, origin = "1970-01-01", tz = "UTC")  # click position as an instant
     paste0(
-      "Time=", format(clicked_time, "%H:%M UTC"),
+      "Time=", format(clicked_time, "%H:%M %Z", tz = city_timezone(input$city_dropdown)),  # F1: city-local time
       "\nPredicted Bikes=", scales::comma(round(click$y))
     )
   })

@@ -110,6 +110,52 @@ current_slot_level <- function(levels, times) {
   levels[which.min(times)]                                                 # level of the earliest forecast slot
 }
 
+# ── Live Map: demand now as % of each city's own peak ─────────────────────────
+# Raw numbers are not comparable across cities (Paris predictions are a
+# per-station average, Seoul's a city total), so the compare chart shows how
+# busy each city is right now relative to its own 24-hour peak.
+pct_of_peak <- function(current, peak) {
+  ifelse(peak > 0, round(100 * current / peak), 0)                         # whole percent; 0 when no demand at all
+}
+
+# ── Live Map: "What drives demand" chart data ─────────────────────────────────
+FEATURE_LABELS <- c(                                                       # model column → plain words
+  HOUR = "Hour of day", TEMPERATURE = "Temperature", HUMIDITY = "Humidity",
+  WIND_SPEED = "Wind", VISIBILITY = "Visibility", DEW_POINT_TEMPERATURE = "Dew point",
+  SOLAR_RADIATION = "Sunshine", RAINFALL = "Rain", SNOWFALL = "Snow",
+  year = "Year (long-term trend)", month = "Month", day = "Day of month",
+  dayofweek = "Day of week", SEASONS = "Season", HOLIDAY = "Public holiday",
+  FUNCTIONING_DAY = "Service running"
+)
+
+feature_label <- function(feature) {                                       # vectorised lookup
+  out <- unname(FEATURE_LABELS[feature])                                   # NA where unknown
+  ifelse(is.na(out), feature, out)                                         # unknown names pass through unchanged
+}
+
+city_feature_key <- function(city) {                                       # app city name → ML artifact key
+  keys <- c("New York" = "nyc", "Washington DC" = "dc")                    # the two that differ from lowercase
+  ifelse(city %in% names(keys), unname(keys[city]), tolower(city))         # otherwise just lowercase
+}
+
+load_feature_importance <- function(paths = c("feature_importance.csv",                 # Docker image layout
+                                              "../data/processed/feature_importance.csv")) {  # repo layout (local dev, tests)
+  found <- paths[file.exists(paths)]                                       # first path that exists
+  if (length(found) == 0) {                                                # file missing → empty table, chart shows a message
+    return(data.frame(city = character(0), feature = character(0), importance = numeric(0)))
+  }
+  utils::read.csv(found[1], stringsAsFactors = FALSE)                      # city, rank, feature, importance
+}
+
+top_features <- function(fi, city, n = 6) {                                # a city's top-n factors for the chart
+  rows <- fi[fi$city == city_feature_key(city), , drop = FALSE]            # this city's rows
+  rows <- rows[order(-rows$importance), , drop = FALSE]                    # highest first
+  rows <- utils::head(rows, n)                                             # keep the top n
+  data.frame(label = feature_label(rows$feature),                          # plain words
+             percent = round(100 * rows$importance),                       # whole percent of the model's weight
+             stringsAsFactors = FALSE)
+}
+
 # ── Demand selector: which level is picked after a button click ───────────────
 # One level at a time: clicking a level picks it, clicking the picked level
 # again clears the choice (NULL = show everything).
@@ -124,11 +170,11 @@ next_selected_level <- function(current, clicked) {
 # Input:  city — display name; level — "small" / "medium" / "large"
 #         times — POSIXct forecast slots at that level; predictions — matching bikes/hr
 # Output: HTML string: heading plus one line per slot, earliest first
-level_slots_popup <- function(city, level, times, predictions) {
+level_slots_popup <- function(city, level, times, predictions, tz = "UTC") {  # tz = city zone so times read as local (F1)
   level_word <- c(small = "Low", medium = "Medium", large = "High")[[level]]  # internal level → plain word
   order_idx  <- order(times)                                               # sort slots by time
   lines <- sprintf("%s &nbsp; ~%s bikes/hr",                               # one line per slot
-                   format(times[order_idx], "%a %H:%M"),                   # e.g. "Fri 03:00"
+                   format(times[order_idx], "%a %H:%M %Z", tz = tz),       # e.g. "Fri 03:00 KST" in the city's local time
                    trimws(format(round(predictions[order_idx]), big.mark = ",")))  # rounded, thousands separator, no padding
   paste0("<b>", city, "</b><br>",                                          # city name in bold
          "<span style='color:#666;'>", level_word, " demand — next 24 h</span><br>",  # what the list shows
