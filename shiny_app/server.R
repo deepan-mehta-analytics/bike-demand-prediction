@@ -884,6 +884,124 @@ shinyServer(function(input, output, session) {
   })
 
 
+  # ── Right pane: rebalancing planner (2026-11-27) ───────────────────────────
+  # Station data is live and in the same units everywhere (Paris included);
+  # only the forecast scale differs, so demand is shown as % of today's peak.
+
+  operator_slots <- reactive({                                              # the city's 8 slots in time order, local time
+    tz <- city_timezone(input$operator_city)                                # city zone
+    operator_city_data() %>%
+      arrange(FORECASTDATETIME_DT) %>%                                      # earliest first
+      mutate(LOCAL_DT = lubridate::with_tz(FORECASTDATETIME_DT, tz),        # local instant for labels
+             PCT     = pct_of_peak(BIKE_PREDICTION, max(BIKE_PREDICTION, na.rm = TRUE)))  # % of today's peak
+  })
+
+  operator_target <- reactive({                                             # forecast-adjusted target fill (item 5)
+    slots <- operator_slots()                                               # time-ordered slots
+    nxt <- if (nrow(slots) > 0) slots$BIKE_PREDICTION_LEVEL[1] else NA      # level of the upcoming slot
+    list(level = nxt, target = target_fill(nxt))                            # e.g. list("large", 0.6)
+  })
+
+  operator_plan <- reactive({                                               # top-5 moves + top-5 sources
+    suggest_moves(operator_stations(), target = operator_target()$target, n = 5)
+  })
+
+  output$operator_glance <- renderUI({
+    slots <- operator_slots()                                               # forecast slots
+    s     <- operator_stations()                                            # live stations
+    if (nrow(slots) == 0) return(tags$p("No forecast available."))          # nothing to show
+    word  <- function(l) switch(l, small = "Low", medium = "Medium", large = "High")  # level → plain word
+    busy  <- slots[which.max(slots$BIKE_PREDICTION), ]                       # busiest slot
+    quiet <- slots[which.min(slots$BIKE_PREDICTION), ]                       # quietest slot
+    n     <- nrow(s)                                                         # stations reporting
+    empty <- sum(s$AVAILABLE_BIKES == 0, na.rm = TRUE)                       # stations with no bikes
+    full  <- sum(s$AVAILABLE_DOCKS == 0, na.rm = TRUE)                       # stations with no free docks
+    pct   <- function(x) if (n > 0) paste0(" (", round(100 * x / n), "%)") else ""  # share of stations
+    tg    <- operator_target()                                               # target in use + why
+    why   <- switch(as.character(tg$level), large = "High demand next", small = "Low demand next", "Medium demand next")
+    tags$div(style = "font-size:13px; line-height:1.6;",
+      tags$div(tags$b("Busiest: "), format(busy$LOCAL_DT, "%H:%M %Z"), " (", word(busy$BIKE_PREDICTION_LEVEL), ")"),
+      tags$div(tags$b("Quietest: "), format(quiet$LOCAL_DT, "%H:%M %Z"), " (", word(quiet$BIKE_PREDICTION_LEVEL), ")"),
+      tags$div(tags$b("Right now: "), empty, " stations empty", pct(empty), " · ", full, " full", pct(full)),
+      tags$div(tags$b("Target fill: "), paste0(round(100 * tg$target), "%"), " — ", why)
+    )
+  })
+
+  output$operator_demand_chart <- renderPlot({
+    slots <- operator_slots()                                               # forecast slots
+    req(nrow(slots) > 0)                                                    # wait for data
+    s <- operator_stations()                                                # live stations
+    empty_pct <- if (nrow(s) > 0) 100 * mean(s$AVAILABLE_BIKES == 0, na.rm = TRUE) else NA  # % stations empty now
+    level_colours <- c(small = "#43ac6a", medium = "#e99002", large = "#f04124")           # Low / Medium / High
+    p <- ggplot(slots, aes(x = LOCAL_DT, y = PCT, fill = BIKE_PREDICTION_LEVEL)) +
+      geom_col(width = 3 * 3600 * 0.8, show.legend = FALSE) +               # one bar per 3-hour slot
+      geom_text(aes(label = scales::comma(round(BIKE_PREDICTION))), vjust = -0.4, size = 2.8, color = "#333") +  # raw bikes/hr
+      scale_fill_manual(values = level_colours) +
+      scale_y_continuous(limits = c(0, 115)) +                              # room for labels
+      scale_x_datetime(date_labels = "%H:%M", breaks = slots$LOCAL_DT,
+                       timezone = city_timezone(input$operator_city)) +
+      labs(title = NULL,
+           subtitle = "Bars: demand as % of today's peak (label = bikes/hr)\nDashed line: % of stations empty right now",
+           x = paste0("Local time (", slots$TZ_ABBR[1], ")"), y = "% of peak") +
+      theme_minimal() +
+      theme(plot.subtitle = element_text(size = 9, color = "#444"),
+            axis.text.x = element_text(angle = 30, hjust = 1, size = 8),
+            panel.grid.minor = element_blank())
+    if (!is.na(empty_pct)) {                                                # supply line only when stations reported
+      p <- p + geom_hline(yintercept = empty_pct, linetype = "dashed", colour = "#004e7c")
+    }
+    p
+  })
+
+  output$operator_moves <- renderUI({
+    plan <- operator_plan()$moves                                           # suggested moves
+    if (nrow(plan) == 0) {                                                  # nothing below target / no stations
+      return(tags$p(style = "font-size:12px;", "No station is below the target right now (or no live station data)."))
+    }
+    items <- lapply(seq_len(nrow(plan)), function(i) {                      # one block per move
+      m <- plan[i, ]
+      src <- if (is.na(m$from)) "no station with spare bikes left" else
+        paste0("from ", m$from, " (", m$spare, " spare, ", m$km, " km)")    # where to take them
+      bring <- if (is.na(m$bikes)) m$needed else m$bikes                    # bikes to move
+      tags$div(style = "font-size:12px; margin-bottom:8px;",
+        tags$b(paste0(i, ". Bring ", bring, " bikes → ", m$to)),
+        tags$span(paste0(" (", m$to_bikes, "/", m$to_capacity, "; needs ", m$needed, ")")),
+        tags$br(), tags$span(style = "color:#333;", src), " ",
+        if (!is.na(m$from)) tags$a(href = "#", "[show]",                    # zoom the map to this move
+          onclick = sprintf("Shiny.setInputValue('show_move', %d, {priority: 'event'}); return false;", i))
+      )
+    })
+    tagList(tags$p(style = "font-size:11px; color:#333;",
+                   paste0("Target ", round(100 * operator_target()$target), "% full; ranked by bikes needed.")),
+            items)
+  })
+
+  output$operator_sources <- renderUI({
+    src <- operator_plan()$sources                                          # stations with most spare
+    if (nrow(src) == 0) return(tags$p(style = "font-size:12px;", "No station is above the target right now."))
+    tags$table(class = "summary-table",
+      tags$thead(tags$tr(tags$th("Station"), tags$th("Spare"), tags$th("Bikes"))),
+      tags$tbody(lapply(seq_len(nrow(src)), function(i) tags$tr(
+        tags$td(src$station[i]), tags$td(src$spare[i]),
+        tags$td(paste0(src$bikes[i], "/", src$capacity[i])))))
+    )
+  })
+
+  observeEvent(input$show_move, {                                           # [show] clicked on a move
+    m <- operator_plan()$moves[input$show_move, ]                           # that move
+    req(!is.na(m$from))                                                     # needs a source to draw
+    leafletProxy("operator_map") %>%
+      clearGroup("move") %>%                                                # remove the previous highlight
+      addPolylines(lng = c(m$from_lng, m$to_lng), lat = c(m$from_lat, m$to_lat),
+                   group = "move", color = "#004e7c", weight = 4, dashArray = "6") %>%  # source → destination
+      addCircleMarkers(lng = m$from_lng, lat = m$from_lat, group = "move", radius = 10,
+                       color = "#43ac6a", fillOpacity = 0.9, label = paste("Take from:", m$from)) %>%
+      addCircleMarkers(lng = m$to_lng, lat = m$to_lat, group = "move", radius = 10,
+                       color = "#f04124", fillOpacity = 0.9, label = paste("Bring to:", m$to)) %>%
+      fitBounds(min(m$from_lng, m$to_lng), min(m$from_lat, m$to_lat),
+                max(m$from_lng, m$to_lng), max(m$from_lat, m$to_lat), options = list(maxZoom = 16))  # zoom to the pair
+  })
+
   # ── Map title ─────────────────────────────────────────────────────────────
 
   output$operator_map_title <- renderUI({                                   # dynamic header for the operator map

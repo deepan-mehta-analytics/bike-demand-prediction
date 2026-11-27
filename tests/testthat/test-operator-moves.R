@@ -53,6 +53,19 @@ test_that("each restock station gets the nearest unused source, and a source is 
   expect_true(all(out$moves$km >= 0))                                      # distances present
 })
 
+test_that("within 2 km, the source that can give the most bikes beats a nearer small one", {
+  st <- data.frame(
+    STATION_NAME    = c("Needy", "Near small", "Bit further big"),
+    LAT             = c(48.8500, 48.8505, 48.8600),                       # ~0.06 km and ~1.1 km away
+    LNG             = c(2.3500, 2.3505, 2.3500),
+    AVAILABLE_BIKES = c(0L, 12L, 30L),                                     # spare at 50% of 20: 2 and 20
+    CAPACITY        = c(20L, 20L, 20L),
+    stringsAsFactors = FALSE)
+  out <- suggest_moves(st, target = 0.5)
+  expect_equal(out$moves$from, "Bit further big")                         # covers the whole need (10) within 2 km
+  expect_equal(out$moves$bikes, 10)
+})
+
 test_that("source list is ranked by spare bikes above the target", {
   out <- suggest_moves(stations, target = 0.5, n = 5)
   expect_equal(out$sources$station, c("Full D", "Full C"))                 # D 10 spare, C 8 spare

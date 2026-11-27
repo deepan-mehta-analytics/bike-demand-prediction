@@ -599,7 +599,30 @@ shinyUI(
                                  tags$div(class = "map-badge", "Rebalancing View")
                         ),
                         leafletOutput("operator_map", height = "calc(100vh - 130px)")
-               )
+               ),
+
+               # ════════════════════════════════════════════════════════════════
+               # RIGHT — rebalancing planner (2026-11-27): glance, demand by slot,
+               # suggested moves (target fill + nearest source), sources
+               # ════════════════════════════════════════════════════════════════
+               tags$div(class = "dash-right",
+                        tags$div(class = "chart-card",                                    # next 24 h at a glance
+                                 tags$div(class = "chart-header", tags$span("Next 24 h at a Glance")),
+                                 uiOutput("operator_glance")
+                        ),
+                        tags$div(class = "chart-card",                                    # demand by slot, % of peak
+                                 tags$div(class = "chart-header", tags$span("Demand by 3-Hour Slot")),
+                                 plotOutput("operator_demand_chart", height = "200px")
+                        ),
+                        tags$div(class = "chart-card",                                    # suggested moves
+                                 tags$div(class = "chart-header", tags$span("Suggested Moves")),
+                                 uiOutput("operator_moves")
+                        ),
+                        tags$div(class = "chart-card",                                    # where spare bikes are
+                                 tags$div(class = "chart-header", tags$span("Take Bikes From")),
+                                 uiOutput("operator_sources")
+                        )
+               )  # end dash-right (Operator)
 
       )  # end dashboard-wrapper (Operator)
     ),   # end Operator tabPanel

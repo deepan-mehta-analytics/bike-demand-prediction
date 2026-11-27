@@ -174,7 +174,7 @@ haversine_km <- function(lat1, lon1, lat2, lon2) {                         # gre
   6371 * 2 * atan2(sqrt(a), sqrt(1 - a))                                   # Earth radius × central angle
 }
 
-suggest_moves <- function(stations, target = 0.5, n = 5) {
+suggest_moves <- function(stations, target = 0.5, n = 5, radius_km = 2) {   # radius = how far a crew will reasonably drive for a better source
   empty_moves   <- data.frame(to = character(0), to_bikes = integer(0), to_capacity = integer(0),
                               needed = numeric(0), from = character(0), spare = numeric(0),
                               bikes = numeric(0), km = numeric(0),
@@ -210,7 +210,13 @@ suggest_moves <- function(stations, target = 0.5, n = 5) {
       next
     }
     d <- haversine_km(s$LAT, s$LNG, spare$LAT[free], spare$LNG[free])     # distance to each free source
-    j <- free[which.min(d)]                                                # nearest free source
+    gives <- pmin(s$needed, spare$spare[free])                             # bikes each source could supply
+    near  <- d <= radius_km                                                # sources within driving radius
+    pick  <- if (any(near)) {                                              # most bikes within radius, nearest on ties
+      which(near)[order(-gives[near], d[near])[1]]
+    } else which.min(d)                                                    # nobody close → nearest overall
+    j <- free[pick]                                                        # chosen source
+    d <- d[pick]                                                           # its distance (used below)
     used[j] <- TRUE                                                        # take it out of the pool
     rows[[i]] <- data.frame(to = s$STATION_NAME, to_bikes = s$AVAILABLE_BIKES, to_capacity = s$CAPACITY,
                             needed = s$needed, from = spare$STATION_NAME[j], spare = spare$spare[j],
