@@ -30,7 +30,7 @@ jobs:
   # ── Job 1: Python dependency install + import smoke test ─────────────────────
   python-check:
     name: Python — install & import smoke test             # label shown in the Actions UI
-    runs-on: ubuntu-24.04                                 # pinned: ubuntu-latest became 26.04 (2026-10), where later 1.4.4 fails to compile
+    runs-on: ubuntu-26.04                                 # pinned: trial run 45990266526 green on 26.04 (2026-11-27); never ubuntu-latest (guard job)
 
     steps:
       - name: Checkout repository
@@ -67,7 +67,7 @@ jobs:
   # ── Job 2: R renv restore + library smoke test ───────────────────────────────
   r-check:
     name: R — renv restore & library smoke test           # label shown in the Actions UI
-    runs-on: ubuntu-24.04                                 # pinned: ubuntu-latest became 26.04 (2026-10), where later 1.4.4 fails to compile
+    runs-on: ubuntu-26.04                                 # pinned: trial run 45990266526 green on 26.04 (2026-11-27); never ubuntu-latest (guard job)
 
     steps:
       - name: Checkout repository
@@ -87,8 +87,10 @@ jobs:
             libfontconfig1-dev libharfbuzz-dev libfribidi-dev libfreetype6-dev
             libpng-dev libtiff-dev libjpeg-dev
             libudunits2-dev libgdal-dev libgeos-dev libproj-dev cmake gdal-bin
-            libx11-dev pandoc
+            libx11-dev pandoc libabsl-dev
           version: 1.0                                   # user-defined cache-bust key; increment to force refresh
+          # libabsl-dev: on 26.04 s2 1.1.9's bundled Abseil fails to compile ('uintptr_t' does not name a type);
+          # s2 uses a system Abseil found via pkg-config instead (trial runs 45985276410 fail / 45990266526 pass)
 
       - name: Set up R ${{ env.R_VERSION }}
         uses: r-lib/actions/setup-r@v2
@@ -100,8 +102,8 @@ jobs:
         uses: actions/cache@v5                           # standard GitHub cache action
         with:
           path: ~/.cache/R/renv                          # renv's global package cache directory
-          key: ${{ runner.os }}-R-${{ env.R_VERSION }}-renv-3-${{ hashFiles('renv.lock') }}   # invalidate on lockfile change
-          restore-keys: ${{ runner.os }}-R-${{ env.R_VERSION }}-renv-3-                        # partial match for cache hit
+          key: ${{ runner.os }}-R-${{ env.R_VERSION }}-ubuntu26-renv-3-${{ hashFiles('renv.lock') }}   # invalidate on lockfile change
+          restore-keys: ${{ runner.os }}-R-${{ env.R_VERSION }}-ubuntu26-renv-3-                        # partial match for cache hit
 
       - name: Restore renv library
         shell: bash
@@ -113,7 +115,7 @@ jobs:
           Rscript -e "
           source('renv/activate.R')                                         # bootstrap renv from lockfile version
           options(repos = c(                                                 # set dual-repo strategy:
-            PPM  = 'https://packagemanager.posit.co/cran/__linux__/noble/latest',  # PPM first — fast Ubuntu binaries
+            PPM  = paste0('https://packagemanager.posit.co/cran/__linux__/', system('lsb_release -cs', intern = TRUE), '/latest'),  # PPM first — fast Ubuntu binaries
             CRAN = 'https://cloud.r-project.org'                            # CRAN fallback — source for PPM gaps
           ))
           renv::restore()                                                    # restore all 139 packages
@@ -159,7 +161,7 @@ jobs:
   # subsequent runs drop from ~10–35 min to < 2 min.
   docker-compose-build:
     name: Docker — build Shiny service                   # label shown in the Actions UI
-    runs-on: ubuntu-24.04                               # pinned: ubuntu-latest became 26.04 (2026-10), where later 1.4.4 fails to compile
+    runs-on: ubuntu-26.04                               # pinned: trial run 45990266526 green on 26.04 (2026-11-27); never ubuntu-latest (guard job)
 
     steps:
       - name: Checkout repository
@@ -187,7 +189,7 @@ jobs:
   # image build time; the CI run does the equivalent copy for the test job).
   testthat:
     name: R — testthat unit suite                         # label shown in the Actions UI
-    runs-on: ubuntu-24.04                                # pinned: ubuntu-latest became 26.04 (2026-10), where later 1.4.4 fails to compile
+    runs-on: ubuntu-26.04                                # pinned: trial run 45990266526 green on 26.04 (2026-11-27); never ubuntu-latest (guard job)
 
     steps:
       - name: Checkout repository
@@ -205,7 +207,7 @@ jobs:
             libfontconfig1-dev libharfbuzz-dev libfribidi-dev libfreetype6-dev
             libpng-dev libtiff-dev libjpeg-dev
             libudunits2-dev libgdal-dev libgeos-dev libproj-dev cmake gdal-bin
-            libx11-dev pandoc
+            libx11-dev pandoc libabsl-dev
           version: 1.0                                   # user-defined cache-bust key; matches r-check
 
       - name: Set up R ${{ env.R_VERSION }}
@@ -218,8 +220,8 @@ jobs:
         uses: actions/cache@v5                           # standard GitHub cache action
         with:
           path: ~/.cache/R/renv                          # renv's global package cache directory
-          key: ${{ runner.os }}-R-${{ env.R_VERSION }}-renv-3-${{ hashFiles('renv.lock') }}   # same key as r-check — shared cache
-          restore-keys: ${{ runner.os }}-R-${{ env.R_VERSION }}-renv-3-                        # partial match for cache hit
+          key: ${{ runner.os }}-R-${{ env.R_VERSION }}-ubuntu26-renv-3-${{ hashFiles('renv.lock') }}   # same key as r-check — shared cache
+          restore-keys: ${{ runner.os }}-R-${{ env.R_VERSION }}-ubuntu26-renv-3-                        # partial match for cache hit
 
       - name: Restore renv library
         shell: bash
@@ -231,7 +233,7 @@ jobs:
           Rscript -e "
           source('renv/activate.R')                                         # bootstrap renv from lockfile version
           options(repos = c(                                                 # dual-repo strategy:
-            PPM  = 'https://packagemanager.posit.co/cran/__linux__/noble/latest',  # PPM first — fast Ubuntu binaries
+            PPM  = paste0('https://packagemanager.posit.co/cran/__linux__/', system('lsb_release -cs', intern = TRUE), '/latest'),  # PPM first — fast Ubuntu binaries
             CRAN = 'https://cloud.r-project.org'                            # CRAN fallback — source for PPM gaps
           ))
           renv::restore()                                                    # restore all packages from renv.lock
@@ -269,7 +271,7 @@ jobs:
   # Runs after testthat passes; parallel with docker-compose-build.
   shinytest2:
     name: R — shinytest2 AppDriver suite                  # label shown in the Actions UI
-    runs-on: ubuntu-24.04                                 # pinned: ubuntu-latest became 26.04 (2026-10), where later 1.4.4 fails to compile
+    runs-on: ubuntu-26.04                                 # pinned: trial run 45990266526 green on 26.04 (2026-11-27); never ubuntu-latest (guard job)
     needs: [testthat]                                      # wait for unit suite to pass first
 
     env:
@@ -294,7 +296,7 @@ jobs:
             libfontconfig1-dev libharfbuzz-dev libfribidi-dev libfreetype6-dev
             libpng-dev libtiff-dev libjpeg-dev
             libudunits2-dev libgdal-dev libgeos-dev libproj-dev cmake gdal-bin
-            libx11-dev pandoc
+            libx11-dev pandoc libabsl-dev
           version: 1.0                                     # cache-bust key; matches r-check + testthat
 
       - name: Set up R ${{ env.R_VERSION }}
@@ -307,8 +309,8 @@ jobs:
         uses: actions/cache@v5                             # standard GitHub cache action
         with:
           path: ~/.cache/R/renv                            # renv's global package cache directory
-          key: ${{ runner.os }}-R-${{ env.R_VERSION }}-renv-3-${{ hashFiles('renv.lock') }}   # same key as r-check + testthat
-          restore-keys: ${{ runner.os }}-R-${{ env.R_VERSION }}-renv-3-
+          key: ${{ runner.os }}-R-${{ env.R_VERSION }}-ubuntu26-renv-3-${{ hashFiles('renv.lock') }}   # same key as r-check + testthat
+          restore-keys: ${{ runner.os }}-R-${{ env.R_VERSION }}-ubuntu26-renv-3-
 
       - name: Restore renv library
         shell: bash
@@ -318,7 +320,7 @@ jobs:
           Rscript -e "
           source('renv/activate.R')                                     # bootstrap renv from lockfile version
           options(repos = c(                                             # dual-repo strategy
-            PPM  = 'https://packagemanager.posit.co/cran/__linux__/noble/latest',
+            PPM  = paste0('https://packagemanager.posit.co/cran/__linux__/', system('lsb_release -cs', intern = TRUE), '/latest'),
             CRAN = 'https://cloud.r-project.org'
           ))
           renv::restore()                                               # restore all packages including shinytest2
@@ -350,7 +352,7 @@ jobs:
   # if any workflow uses a moving "-latest" runner label.
   runner-pin-guard:
     name: Runner pin guard                                   # label shown in the Actions UI
-    runs-on: ubuntu-24.04        # pinned: proven on 24.04, 26.04 not yet trialled; never ubuntu-latest (guard job)
+    runs-on: ubuntu-26.04        # pinned: trial run 45990266526 green on 26.04 (2026-11-27); never ubuntu-latest (guard job)
     steps:
       - uses: actions/checkout@v6                                     # check out the workflow files
       - name: Fail on moving runner labels                   # the fail-safe check
