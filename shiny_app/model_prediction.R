@@ -41,6 +41,55 @@ safe_val <- function(x, default = NA_real_) {
 
 
 # -----------------------------------------------------------------------------
+# SECTION 2b — Local time + rain helpers (F1 / F2, 2026-11-27)
+# -----------------------------------------------------------------------------
+# The ML models were trained on each city's LOCAL wall-clock time, so the hour,
+# season and date sent to them must be local, not UTC. OpenWeather also reports
+# rain per 3-hour slot, which the models use (RAINFALL) and the charts show.
+
+CITY_TIMEZONES <- c(                                   # IANA zone per app city
+  "Seoul"         = "Asia/Seoul",                      # KST, UTC+9, no daylight saving
+  "London"        = "Europe/London",                   # GMT / BST
+  "New York"      = "America/New_York",                # EST / EDT
+  "Paris"         = "Europe/Paris",                    # CET / CEST
+  "Chicago"       = "America/Chicago",                 # CST / CDT
+  "Washington DC" = "America/New_York"                 # same zone as New York
+)
+
+city_timezone <- function(city) {                      # zone name for one city
+  tz <- unname(CITY_TIMEZONES[city])                   # look the city up (NA if unknown)
+  if (length(tz) == 0 || is.na(tz)) "UTC" else tz      # unknown city → UTC so nothing breaks
+}
+
+season_from_month <- function(month) {                 # month 1-12 → app season label (vectorised)
+  dplyr::case_when(
+    month >= 3 & month <= 5  ~ "SPRING",               # Mar-May
+    month >= 6 & month <= 8  ~ "SUMMER",               # Jun-Aug
+    month >= 9 & month <= 11 ~ "AUTUMN",               # Sep-Nov
+    TRUE                     ~ "WINTER"                # Dec-Feb (and NA → WINTER as before)
+  )
+}
+
+local_time_parts <- function(dt_utc, city) {           # UTC instants → local hour/month/stamp/zone label
+  tz <- city_timezone(city)                            # the city's zone
+  list(
+    local_string = format(dt_utc, "%Y-%m-%d %H:%M:%S", tz = tz),  # local "YYYY-MM-DD HH:MM:SS"
+    hour         = as.integer(format(dt_utc, "%H", tz = tz)),     # local hour 0-23
+    month        = as.integer(format(dt_utc, "%m", tz = tz)),     # local month 1-12
+    tz_abbr      = format(dt_utc, "%Z", tz = tz)                  # e.g. "KST", "EDT"
+  )
+}
+
+rain_from_slot <- function(slot) {                     # one OpenWeather forecast slot → rain fields
+  mm <- slot$rain$`3h`                                 # rain volume over the 3 hours (mm), absent when dry
+  list(
+    mm_3h = if (is.null(mm)) 0 else as.numeric(mm),    # 0 mm when the block is missing
+    prob  = if (is.null(slot$pop)) 0 else as.numeric(slot$pop)   # probability of precipitation 0-1
+  )
+}
+
+
+# -----------------------------------------------------------------------------
 # SECTION 3 — get_weather_forecaset_by_cities()
 # -----------------------------------------------------------------------------
 # Loops over a list of city names, calls the OpenWeather forecast API
@@ -71,7 +120,11 @@ get_weather_forecaset_by_cities <- function(city_names) {
   forecast_date          <- character(0)  # Full datetime string from the API
   weather_labels         <- character(0)  # Short HTML label for the overview map popup
   weather_details_labels <- character(0)  # Detailed HTML label for the drill-down popup
-  
+  local_datetimes        <- character(0)  # F1: city-local "YYYY-MM-DD HH:MM:SS" of each slot
+  tz_abbrs               <- character(0)  # F1: local zone label, e.g. "KST"
+  rain_mm                <- numeric(0)    # F2: rain over the 3-hour slot (mm)
+  rain_prob              <- numeric(0)    # F2: probability of precipitation (0-1)
+
   
   # --- Loop over each city ---
   for (city_name in city_names) {
@@ -157,18 +210,23 @@ get_weather_forecaset_by_cities <- function(city_names) {
                                        format = "%Y-%m-%d %H:%M:%S",
                                        tz = "UTC")
       
-      hour  <- as.numeric(format(forecast_dt_parsed, "%H"))  # Extract hour  (0–23)
-      month <- as.numeric(format(forecast_dt_parsed, "%m"))  # Extract month (1–12)
-      
-      # Store the original datetime string for display in the popup
+      # F1: hour, month and date come from the city's LOCAL time (the models were trained on local time)
+      local <- local_time_parts(forecast_dt_parsed, city_name)  # local hour/month/stamp/zone label
+      hour  <- local$hour                                        # local hour (0–23)
+      month <- local$month                                       # local month (1–12)
+      local_datetimes <- c(local_datetimes, local$local_string)  # local stamp (DATE sent to the model + display)
+      tz_abbrs        <- c(tz_abbrs, local$tz_abbr)              # zone label for chart axes
+
+      # F2: rain volume and probability for this slot
+      rain     <- rain_from_slot(result)                         # list(mm_3h, prob); zeros when absent
+      rain_mm   <- c(rain_mm, rain$mm_3h)                        # mm over 3 hours
+      rain_prob <- c(rain_prob, rain$prob)                       # 0-1 probability
+
+      # Store the original (UTC) datetime string — the canonical instant
       forecast_date <- c(forecast_date, forecast_datetime)
-      
-      # --- Determine season from month number ---
-      # !is.na(month) guards against a failed datetime parse returning NA
-      if      (!is.na(month) && month >= 3 && month <= 5)   season <- "SPRING"
-      else if (!is.na(month) && month >= 6 && month <= 8)   season <- "SUMMER"
-      else if (!is.na(month) && month >= 9 && month <= 11)  season <- "AUTUMN"
-      else                                                    season <- "WINTER"  # Dec, Jan, Feb
+
+      # --- Determine season from the LOCAL month number ---
+      season <- season_from_month(month)                         # SPRING / SUMMER / AUTUMN / WINTER
       
       # --- Build HTML popup labels ---
       # paste() with sep="" concatenates strings with no separator between them.
@@ -218,6 +276,10 @@ get_weather_forecaset_by_cities <- function(city_names) {
     SEASONS         = seasons,         # <-- plural vector, NOT scalar 'season'
     HOURS           = hours,
     FORECASTDATETIME = forecast_date,
+    LOCAL_DATETIME  = local_datetimes, # F1: city-local stamp
+    TZ_ABBR         = tz_abbrs,        # F1: local zone label
+    RAIN_MM_3H      = rain_mm,         # F2: rain over the slot (mm)
+    RAIN_PROB       = rain_prob,       # F2: probability of precipitation
     LABEL           = weather_labels,
     DETAILED_LABEL  = weather_details_labels
   )
@@ -360,7 +422,8 @@ predict_bike_demand <- function(TEMPERATURE, HUMIDITY, WIND_SPEED, VISIBILITY, S
 
 predict_bike_demand_fastapi <- function(FORECASTDATETIME, TEMPERATURE, HUMIDITY,
                                         WIND_SPEED, VISIBILITY, SEASONS, HOURS,
-                                        city = "seoul") {           # city name routed to per-city RF artifact
+                                        city = "seoul",             # city name routed to per-city RF artifact
+                                        RAINFALL = 0) {             # F2: rain in mm per hour (training unit); 0 when unknown
 
   # ── Config ────────────────────────────────────────────────────────────────
   fastapi_url <- Sys.getenv("FASTAPI_URL", unset = "http://localhost:8000")  # service endpoint; overridden by Docker Compose or Cloud Run (https://bike-demand-api-246440913351.us-central1.run.app)
@@ -377,9 +440,11 @@ predict_bike_demand_fastapi <- function(FORECASTDATETIME, TEMPERATURE, HUMIDITY,
   seasons_titled <- unname(season_map[SEASONS])  # look up each season; drops names to keep plain vector
 
   # ── Date extraction ────────────────────────────────────────────────────────
-  # FastAPI expects DATE as "DD/MM/YYYY"; FORECASTDATETIME is an ISO string
-  forecast_dates <- as.POSIXct(FORECASTDATETIME, tz = "UTC")                     # parse ISO string to datetime
+  # FastAPI expects DATE as "DD/MM/YYYY". Callers pass the city-LOCAL stamp (F1),
+  # so the day (and day of week the model derives from it) matches local time.
+  forecast_dates <- as.POSIXct(FORECASTDATETIME, tz = "UTC")                     # parse the stamp's wall-clock fields as-is
   date_strings   <- format(forecast_dates, "%d/%m/%Y")                           # reformat to DD/MM/YYYY
+  rainfall       <- rep_len(as.numeric(RAINFALL), length(HOURS))                 # F2: one value per row (recycles a scalar 0)
 
   # ── Build request records ──────────────────────────────────────────────────
   # FastAPI expects {"data": [{...}, {...}]} — one object per forecast row.
@@ -395,7 +460,7 @@ predict_bike_demand_fastapi <- function(FORECASTDATETIME, TEMPERATURE, HUMIDITY,
       VISIBILITY            = VISIBILITY[i],       # metres
       DEW_POINT_TEMPERATURE = 0.0,                 # not from OpenWeather; RF-safe default
       SOLAR_RADIATION       = 0.0,                 # not from OpenWeather; RF-safe default
-      RAINFALL              = 0.0,                 # not from OpenWeather; RF-safe default
+      RAINFALL              = rainfall[i],         # F2: mm per hour from OpenWeather's 3-hour volume
       SNOWFALL              = 0.0,                 # not from OpenWeather; RF-safe default
       SEASONS               = seasons_titled[i],   # Title Case season string
       HOLIDAY               = "No Holiday",        # conservative default; no holiday calendar loaded
@@ -496,8 +561,9 @@ generate_city_weather_bike_data <- function() {
       group_by(CITY_ASCII) %>%                          # split rows by city so each group gets its own model
       group_modify(~ {                                  # apply function to each city group; .y holds group key
         .x %>% mutate(BIKE_PREDICTION = predict_bike_demand_fastapi(
-          FORECASTDATETIME, TEMPERATURE, HUMIDITY, WIND_SPEED, VISIBILITY, SEASONS, HOURS,
-          city = tolower(.y$CITY_ASCII)                 # pass lowercase city name to route to correct artifact
+          LOCAL_DATETIME, TEMPERATURE, HUMIDITY, WIND_SPEED, VISIBILITY, SEASONS, HOURS,  # F1: local stamp, local hour + season
+          city = tolower(.y$CITY_ASCII),                # pass lowercase city name to route to correct artifact
+          RAINFALL = RAIN_MM_3H / 3                     # F2: 3-hour volume → mm per hour
         ))
       }) %>%
       ungroup() %>%                                     # remove grouping so downstream code sees a flat data frame
@@ -531,7 +597,12 @@ generate_city_weather_bike_data <- function() {
       BIKE_PREDICTION_LEVEL, # "small", "medium", or "large" (controls marker colour)
       LABEL,                 # Short HTML popup for the overview map
       DETAILED_LABEL,        # Full HTML popup for the city drill-down view
-      FORECASTDATETIME,      # Forecast date and time string
+      FORECASTDATETIME,      # Forecast date and time string (UTC, canonical instant)
+      LOCAL_DATETIME,        # F1: city-local stamp for display
+      TZ_ABBR,               # F1: local zone label
+      HOURS,                 # F1: local hour (rider waking-hours rule)
+      RAIN_MM_3H,            # F2: rain over the slot (mm)
+      RAIN_PROB,             # F2: probability of precipitation
       data_source            # B3: carried through to consumers (openweather_live or demo_fallback)
     )
 
@@ -573,13 +644,28 @@ generate_demo_weather_data <- function() {
                     else                                                    "WINTER"
 
   slots <- tibble(                                                    # one row per forecast slot
-    FORECASTDATETIME = format(slot_times, "%Y-%m-%d %H:%M:%S", tz = "UTC"), # "YYYY-MM-DD HH:MM:SS" string
-    HOURS            = as.integer(format(slot_times, "%H", tz = "UTC")),     # hour of day 0-23
-    SEASONS          = current_season                                          # same season across all slots
+    FORECASTDATETIME = format(slot_times, "%Y-%m-%d %H:%M:%S", tz = "UTC"), # "YYYY-MM-DD HH:MM:SS" UTC string
+    SEASONS          = current_season,                                         # same season across all slots
+    SLOT             = seq_along(slot_times)                                   # slot number 1-8 (drives demo rain)
   )
 
   # ── Cross-join: 6 cities × 8 slots = 48 rows ────────────────────────────────
   df <- cross_join(city_params, slots)                                # every city paired with every slot
+
+  # ── F1: local hour / stamp / zone per city; F2: plausible demo rain ─────────
+  df <- df %>%
+    group_by(CITY_ASCII) %>%                                          # one time zone per city
+    mutate(
+      HOURS          = local_time_parts(as.POSIXct(FORECASTDATETIME, tz = "UTC"), first(CITY_ASCII))$hour,          # local hour 0-23
+      LOCAL_DATETIME = local_time_parts(as.POSIXct(FORECASTDATETIME, tz = "UTC"), first(CITY_ASCII))$local_string,  # local stamp
+      TZ_ABBR        = local_time_parts(as.POSIXct(FORECASTDATETIME, tz = "UTC"), first(CITY_ASCII))$tz_abbr        # zone label
+    ) %>%
+    ungroup() %>%
+    mutate(
+      RAIN_MM_3H = ifelse(SLOT %in% c(3L, 4L) & CITY_ASCII %in% c("London", "Paris"), 1.5, 0),  # demo: a wet afternoon in two cities
+      RAIN_PROB  = ifelse(RAIN_MM_3H > 0, 0.7, 0.1)                   # likely rain where it rains, low elsewhere
+    ) %>%
+    select(-SLOT)                                                     # helper column no longer needed
 
   # ── Apply diurnal temperature/humidity variation ──────────────────────────────
   # Replaces the city-constant TEMPERATURE and HUMIDITY from city_params with
@@ -624,6 +710,8 @@ generate_demo_weather_data <- function() {
       BIKE_PREDICTION, BIKE_PREDICTION_LEVEL,
       LABEL, DETAILED_LABEL,
       FORECASTDATETIME,
+      LOCAL_DATETIME, TZ_ABBR, HOURS,                                  # F1: local time columns
+      RAIN_MM_3H, RAIN_PROB,                                           # F2: rain columns
       data_source                                                      # B3: carried through to consumers
     )
 }

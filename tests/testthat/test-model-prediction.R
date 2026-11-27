@@ -130,6 +130,8 @@ test_that("generate_demo_weather_data: schema and prediction values are valid", 
     "TEMPERATURE", "HUMIDITY", "WIND_SPEED",                   # T7 follow-up: WIND_SPEED needed by CSV download
     "BIKE_PREDICTION", "BIKE_PREDICTION_LEVEL",
     "LABEL", "DETAILED_LABEL", "FORECASTDATETIME",
+    "LOCAL_DATETIME", "TZ_ABBR", "HOURS",                      # F1 (2026-11-27): city-local time columns
+    "RAIN_MM_3H", "RAIN_PROB",                                 # F2 (2026-11-27): rain columns
     "data_source"                                              # B3: source label column added
   )
   expect_equal(names(result), expected_cols)                   # schema must match server.R + download contract
