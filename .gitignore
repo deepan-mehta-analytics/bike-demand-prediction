@@ -31,3 +31,8 @@ docs/superpowers/
 PROJECT-STATUS.md
 # private interview-prep reports — local reference only, never published
 /interview-notes/
+
+# agent-workflow files — local only in every repo
+/CLAUDE.md
+/workflow_status.md
+/workflow_status_archive*.md
