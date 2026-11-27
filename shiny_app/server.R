@@ -178,6 +178,7 @@ shinyServer(function(input, output, session) {
       summarise(
         BIKE_PREDICTION       = max(BIKE_PREDICTION, na.rm = TRUE),               # peak slot demand
         BIKE_PREDICTION_LEVEL = BIKE_PREDICTION_LEVEL[which.max(BIKE_PREDICTION)],# level at peak
+        CURRENT_LEVEL         = current_slot_level(BIKE_PREDICTION_LEVEL, FORECASTDATETIME_DT),  # level right now — drives the All-map filter (peak level is always "large")
         LABEL                 = LABEL[which.max(BIKE_PREDICTION)],                 # map popup (short)
         DETAILED_LABEL        = DETAILED_LABEL[which.max(BIKE_PREDICTION)],        # map popup (full)
         .groups               = "drop"
@@ -240,7 +241,7 @@ shinyServer(function(input, output, session) {
                  letter-spacing:0.05em; color:#555;",
         "Live Data Status"
       ),
-      tags$div(style = "font-size:11px; color:#888; margin-top:2px;",
+      tags$div(style = "font-size:11px; color:#333; margin-top:2px;",
                "Refreshes every 5 minutes")
     )
 
@@ -277,7 +278,7 @@ shinyServer(function(input, output, session) {
 
     # Footer note
     footer <- tags$div(
-      style = "padding:8px 12px; background:#f8f8f8; font-size:10px; color:#999; border-top:1px solid #ddd;",
+      style = "padding:8px 12px; background:#f8f8f8; font-size:10px; color:#333; border-top:1px solid #ddd;",
       "Station maps show live availability. Forecasts always run independently."
     )
 
@@ -307,28 +308,38 @@ shinyServer(function(input, output, session) {
   # ---------------------------------------------------------------------------
   # Demand filter button toggle logic
   # ---------------------------------------------------------------------------
-  filter_state <- reactiveValues(low = TRUE, medium = TRUE, high = TRUE)
-  
-  observeEvent(input$filter_low, {
-    filter_state$low <- !filter_state$low
-    toggleClass(id = "filter_low", class = "btn-faded", condition = !filter_state$low)
+  # One level is picked at a time (NULL = nothing picked, show everything).
+  # Clicking the picked button again clears it. Non-picked buttons fade.
+  selected_level <- reactiveVal(NULL)                                        # "small" / "medium" / "large" or NULL
+  filter_buttons <- c(filter_low = "small", filter_medium = "medium", filter_high = "large")  # button id → level
+
+  lapply(names(filter_buttons), function(btn) {                              # one click handler per button
+    observeEvent(input[[btn]], {                                             # runs when this button is clicked
+      selected_level(next_selected_level(selected_level(), filter_buttons[[btn]]))  # pick, switch or clear
+      for (other in names(filter_buttons)) {                                 # restyle all three buttons
+        faded <- !is.null(selected_level()) && filter_buttons[[other]] != selected_level()  # fade the ones not picked
+        toggleClass(id = other, class = "btn-faded", condition = faded)      # apply or remove the faded look
+      }
+    })
   })
-  observeEvent(input$filter_medium, {
-    filter_state$medium <- !filter_state$medium
-    toggleClass(id = "filter_medium", class = "btn-faded", condition = !filter_state$medium)
+
+  # Forecast slots at the picked level, one row per city and 3-hour slot
+  level_slots <- reactive({
+    req(selected_level())                                                    # only when a level is picked
+    city_weather_bike_df() %>%                                               # () — reactive forecast frame
+      filter(BIKE_PREDICTION_LEVEL == selected_level())                      # keep slots at the picked level
   })
-  observeEvent(input$filter_high, {
-    filter_state$high <- !filter_state$high
-    toggleClass(id = "filter_high", class = "btn-faded", condition = !filter_state$high)
+
+  # One row per city with a popup listing its slots at the picked level
+  level_city_markers <- reactive({
+    level_slots() %>%                                                        # slots at the picked level
+      group_by(CITY_ASCII, LAT, LNG) %>%                                     # one marker per city
+      summarise(POPUP = level_slots_popup(first(CITY_ASCII), selected_level(),  # popup: when + how many
+                                          FORECASTDATETIME_DT, BIKE_PREDICTION),
+                .groups = "drop")
   })
-  
-  active_levels <- reactive({
-    lvls <- c()
-    if (filter_state$low)    lvls <- c(lvls, "small")
-    if (filter_state$medium) lvls <- c(lvls, "medium")
-    if (filter_state$high)   lvls <- c(lvls, "large")
-    lvls
-  })
+
+  level_colour <- c(small = "green", medium = "yellow", large = "red")      # same colours as the map markers
   
   
   # ===========================================================================
@@ -338,26 +349,36 @@ shinyServer(function(input, output, session) {
     
     if (input$city_dropdown == "All") {
       
-      filtered <- cities_max_bike() %>%                          # () — reactive
-        filter(BIKE_PREDICTION_LEVEL %in% active_levels())
-      
-      if (length(active_levels()) == 0 || nrow(filtered) == 0) {
-        return(leaflet() %>% addTiles() %>% setView(lng = 20, lat = 30, zoom = 2))
+      if (!is.null(selected_level())) {                          # a level is picked: where + when it happens
+        markers <- level_city_markers()                          # one row per city that has slots at that level
+        if (nrow(markers) == 0) {                                # no city reaches that level in the next 24 h
+          return(leaflet() %>% addTiles() %>% setView(lng = 20, lat = 30, zoom = 2))  # empty world map
+        }
+        return(leaflet(data = markers) %>%                       # one marker per matching city
+                 addTiles() %>%
+                 addCircleMarkers(
+                   lng = ~LNG, lat = ~LAT,                       # city position
+                   radius = 11,                                  # one size: the picked level is the same for all
+                   color = level_colour[[selected_level()]],     # marker colour matches the picked button
+                   popup = ~POPUP                                # times + predicted bikes at that level
+                 ))
       }
-      
+
+      filtered <- cities_max_bike()                              # nothing picked: every city, coloured by demand now
+
       leaflet(data = filtered) %>%
         addTiles() %>%
         addCircleMarkers(
           lng = ~LNG, lat = ~LAT,
-          radius = ~case_when(
-            BIKE_PREDICTION_LEVEL == "small"  ~ 6,
-            BIKE_PREDICTION_LEVEL == "medium" ~ 10,
-            BIKE_PREDICTION_LEVEL == "large"  ~ 12
+          radius = ~case_when(                                   # marker size follows the current level
+            CURRENT_LEVEL == "small"  ~ 6,
+            CURRENT_LEVEL == "medium" ~ 10,
+            CURRENT_LEVEL == "large"  ~ 12
           ),
-          color = ~case_when(
-            BIKE_PREDICTION_LEVEL == "small"  ~ "green",
-            BIKE_PREDICTION_LEVEL == "medium" ~ "yellow",
-            BIKE_PREDICTION_LEVEL == "large"  ~ "red"
+          color = ~case_when(                                    # marker colour follows the current level
+            CURRENT_LEVEL == "small"  ~ "green",
+            CURRENT_LEVEL == "medium" ~ "yellow",
+            CURRENT_LEVEL == "large"  ~ "red"
           ),
           popup = ~LABEL
         )
@@ -374,7 +395,10 @@ shinyServer(function(input, output, session) {
         # ── Fallback: GBFS unavailable for this city — show city-centre weather marker ──
         # This preserves the pre-Phase-7B behaviour for Seoul (no GBFS) and any failed fetch.
         selected_city <- city_weather_bike_df() %>% filter(CITY_ASCII == input$city_dropdown)  # () — reactive
-        leaflet(data = selected_city) %>%
+        if (!is.null(selected_level())) {                                  # a level is picked
+          selected_city <- selected_city %>% filter(BIKE_PREDICTION_LEVEL == selected_level())  # only slots at that level
+        }
+        m <- leaflet(data = selected_city) %>%                             # build the map, then add the level popup below
           addTiles() %>%
           setView(lng  = selected_city_coords$LNG[1],
                   lat  = selected_city_coords$LAT[1],
@@ -389,7 +413,7 @@ shinyServer(function(input, output, session) {
         #   >= 5 bikes → #43ac6a (green  — good supply)
         #    1–4 bikes → #e99002 (yellow — low)
         #      0 bikes → #f04124 (red    — empty)
-        leaflet(data = city_stations) %>%
+        m <- leaflet(data = city_stations) %>%                             # build the map, then add the level popup below
           addTiles() %>%
           setView(lng  = selected_city_coords$LNG[1],
                   lat  = selected_city_coords$LAT[1],
@@ -415,6 +439,24 @@ shinyServer(function(input, output, session) {
             )
           )
       }
+
+      # ── Picked demand level: open popup at the city centre listing when it happens ──
+      if (!is.null(selected_level())) {                                    # only when a level is picked
+        slots <- city_weather_bike_df() %>%                                # () — reactive forecast frame
+          filter(CITY_ASCII == input$city_dropdown,                        # this city only
+                 BIKE_PREDICTION_LEVEL == selected_level())                # slots at the picked level
+        level_word <- c(small = "Low", medium = "Medium", large = "High")[[selected_level()]]  # plain word for the empty case
+        popup_html <- if (nrow(slots) > 0) {                               # the city reaches that level
+          level_slots_popup(input$city_dropdown, selected_level(),         # list its times + predicted bikes
+                            slots$FORECASTDATETIME_DT, slots$BIKE_PREDICTION)
+        } else {                                                           # it never does in the next 24 h
+          paste0("<b>", input$city_dropdown, "</b><br>No ", level_word, "-demand slots in the next 24 h")  # say so
+        }
+        m <- m %>% addPopups(lng = selected_city_coords$LNG[1],            # open popup at the city centre
+                             lat = selected_city_coords$LAT[1],
+                             popup = popup_html)
+      }
+      m                                                                    # return the finished map
     }
   })
   
@@ -448,7 +490,7 @@ shinyServer(function(input, output, session) {
       theme_minimal() +
       theme(
         plot.title    = element_text(face = "bold", size = 12, color = "#004e7c"),
-        plot.subtitle = element_text(size = 9, color = "#666"),
+        plot.subtitle = element_text(size = 9, color = "#444"),
         axis.text.y   = element_text(size = 11, color = "#333"),
         axis.title.x  = element_text(size = 9),
         panel.grid.major.y = element_blank(),
@@ -552,7 +594,7 @@ shinyServer(function(input, output, session) {
       theme_minimal() +
       theme(
         plot.title    = element_text(face = "bold", size = 12, color = "#004e7c"),
-        plot.subtitle = element_text(size = 9, color = "#666"),
+        plot.subtitle = element_text(size = 9, color = "#444"),
         axis.title    = element_text(size = 9),
         axis.text.x   = element_text(angle = 30, hjust = 1, size = 8),
         panel.grid.minor = element_blank()
@@ -581,7 +623,7 @@ shinyServer(function(input, output, session) {
       theme_minimal() +
       theme(
         plot.title    = element_text(face = "bold", size = 12, color = "#2d7a4a"),
-        plot.subtitle = element_text(size = 9, color = "#666"),
+        plot.subtitle = element_text(size = 9, color = "#444"),
         axis.title    = element_text(size = 9),
         axis.text.x   = element_text(angle = 30, hjust = 1, size = 8),
         panel.grid.minor = element_blank()
@@ -605,7 +647,7 @@ shinyServer(function(input, output, session) {
       theme_minimal() +
       theme(
         plot.title    = element_text(face = "bold", size = 12, color = "#004e7c"),
-        plot.subtitle = element_text(size = 9, color = "#666"),
+        plot.subtitle = element_text(size = 9, color = "#444"),
         axis.title    = element_text(size = 9),
         panel.grid.minor = element_blank()
       )
@@ -932,7 +974,7 @@ shinyServer(function(input, output, session) {
       tags$p(style = "font-size:11px; color:#555; margin-bottom:4px;",
         paste0(fill_pct, "% fleet capacity")                              # label below bar — always readable
       ),
-      tags$p(style = "font-size:11px; color:#888; margin:0;",
+      tags$p(style = "font-size:11px; color:#333; margin:0;",
         scales::comma(fleet$total_docks), " dock spaces free"
       )
     )
@@ -1198,7 +1240,7 @@ shinyServer(function(input, output, session) {
             tags$strong(n_stations), " open stations."
           )
         else
-          tags$p(style = "margin:0 0 7px; color:#888; font-style:italic;",
+          tags$p(style = "margin:0 0 7px; color:#333; font-style:italic;",
             "Live station data is unavailable for this city."
           ),
 
@@ -1229,7 +1271,7 @@ shinyServer(function(input, output, session) {
     if (nrow(stations) == 0) {                                            # no GBFS for this city
       return(tags$div(class = "dash-card",
         tags$h5("Live Station Availability"),
-        tags$p(style = "font-size:12px; color:#888; margin:0;",
+        tags$p(style = "font-size:12px; color:#333; margin:0;",
           "No live data available for this city."
         )
       ))
@@ -1413,7 +1455,7 @@ shinyServer(function(input, output, session) {
           tags$strong(n_cities), " cities with recent data  •  5-min windows"
         ),
         if (!is.null(last_ref))                           # show refresh time once a query has run
-          tags$p(style = "font-size:11px; color:#888; margin:4px 0 0;",
+          tags$p(style = "font-size:11px; color:#333; margin:4px 0 0;",
             "Last refresh: ", format(last_ref, "%H:%M:%S UTC")
           )
       )
@@ -1428,7 +1470,7 @@ shinyServer(function(input, output, session) {
       if (!BQ_AVAILABLE) return(NULL)                      # hide — the status panel already explains why
       return(tags$div(class = "dash-card",
         tags$h5("Pipeline Status"),
-        tags$p(style = "font-size:12px; color:#888; margin:0;",
+        tags$p(style = "font-size:12px; color:#333; margin:0;",
           tags$i(class = "glyphicon glyphicon-time",
                  style = "margin-right:5px; color:#e99002;"),
           "No data in last 24 hours. Is the pipeline running?"
@@ -1452,7 +1494,7 @@ shinyServer(function(input, output, session) {
         tags$span(style = "font-weight:600; color:#004e7c;", r$city_name),  # city name (left)
         tags$span(                                          # avg bikes + age (right)
           tags$strong(scales::comma(r$avg_bikes)), " avg  ",
-          tags$span(style = "color:#888;", age_txt)
+          tags$span(style = "color:#333;", age_txt)
         )
       )
     })
@@ -1501,7 +1543,7 @@ shinyServer(function(input, output, session) {
       theme_minimal() +
       theme(
         plot.title       = element_text(face = "bold", size = 12, color = "#004e7c"),
-        plot.subtitle    = element_text(size = 9, color = "#666"),
+        plot.subtitle    = element_text(size = 9, color = "#444"),
         axis.title       = element_text(size = 9),
         axis.text.x      = element_text(angle = 30, hjust = 1, size = 8),
         panel.grid.minor = element_blank()
@@ -1534,7 +1576,7 @@ shinyServer(function(input, output, session) {
         ) +
         theme(
           plot.title    = element_text(face = "bold", size = 12, color = "#004e7c"),
-          plot.subtitle = element_text(size = 9, color = "#888")
+          plot.subtitle = element_text(size = 9, color = "#444")
         )
     } else {
       build_bq_trend_chart(df, input$bq_city)             # full trend chart when data is present
@@ -1545,7 +1587,7 @@ shinyServer(function(input, output, session) {
   output$bq_refresh_text <- renderUI({
     if (!BQ_AVAILABLE) return(NULL)
     tags$p(
-      style = "font-size:10px; color:#999; margin:4px 0 0; font-style:italic;",
+      style = "font-size:10px; color:#333; margin:4px 0 0; font-style:italic;",
       "Auto-refreshes every 5 minutes."
     )
   })

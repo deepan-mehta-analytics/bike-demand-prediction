@@ -158,7 +158,7 @@ shinyUI(
         }
         /* Faded state when a level is toggled OFF via shinyjs::toggleClass() */
         .filter-btn-row .btn.btn-faded { opacity: 0.28; }
-        .filter-hint { font-size: 11px; color: #999; margin-top: 8px; font-style: italic; }
+        .filter-hint { font-size: 11px; color: #333; margin-top: 8px; font-style: italic; }
 
         /* ── Stat boxes ── */
         .stat-row { display: flex; gap: 8px; }
@@ -236,7 +236,7 @@ shinyUI(
         .modal-dialog.modal-lg { width: 85vw; max-width: 1100px; }
 
         /* ── Footer ── */
-        .dash-footer { text-align:center; padding:8px; font-size:11px; color:#aaa; margin-top:auto; }
+        .dash-footer { text-align:center; padding:8px; font-size:11px; color:#333; margin-top:auto; }
 
         /* ── Operator tab: Yeti Bootstrap panels in left sidebar ── */
         /* Round corners to match dash-card; typography consistent with Barlow */
@@ -248,7 +248,7 @@ shinyUI(
         /* ── Rider tab: demand score cards (3-up Bootstrap grid inside dash-card) ── */
         /* well-sm provides the card background; demand-* classes handle inner layout */
         .demand-card { text-align: center; min-height: 82px; }
-        .demand-card .demand-time { font-size: 11px; color: #888; margin: 0 0 6px; }
+        .demand-card .demand-time { font-size: 11px; color: #333; margin: 0 0 6px; }
         .demand-card .demand-badge { font-size: 13px !important; padding: 5px 9px !important; display: inline-block; border-radius: 3px; }
         .demand-card .demand-bikes { font-size: 11px; color: #666; margin: 7px 0 0; }
 
@@ -302,7 +302,7 @@ shinyUI(
                                    choices  = c("All", "Seoul", "London", "New York", "Paris", "Chicago", "Washington DC"),
                                    selected = "Paris"   # ← Default to Paris so charts appear immediately
                                  ),
-                                 tags$p(style = "font-size:11px; color:#888; margin:4px 0 0;",
+                                 tags$p(style = "font-size:11px; color:#333; margin:4px 0 0;",
                                         tags$i(class="glyphicon glyphicon-info-sign", style="margin-right:3px; color:#008cba;"),
                                         "Select 'All' for a global overview or a city for detail charts."
                                  )
@@ -316,7 +316,7 @@ shinyUI(
                                           actionButton("filter_medium", "Medium", class = "btn btn-warning"),
                                           actionButton("filter_high",   "High",   class = "btn btn-danger")
                                  ),
-                                 tags$p(class = "filter-hint", "Click to show / hide cities by demand level.")
+                                 tags$p(class = "filter-hint", "Pick a level to see where and when demand is Low / Medium / High over the next 24 h. Click it again to show everything.")  # what the buttons do
                         ),
 
                         # Feed Health panel — rendered server-side via output$feed_health_panel
@@ -456,7 +456,7 @@ shinyUI(
                                    # click = "temp_click" captures the click coordinates into input$temp_click
                                    plotOutput("temp_line", height = "190px", click = "temp_click"),
                                    tags$div(style = "margin-top:7px;",
-                                            tags$p(style = "font-size:10px; color:#999; margin-bottom:3px;",
+                                            tags$p(style = "font-size:10px; color:#333; margin-bottom:3px;",
                                                    tags$i(class="glyphicon glyphicon-hand-up", style="margin-right:3px;"),
                                                    "Click a point to inspect:"
                                             ),
@@ -478,7 +478,7 @@ shinyUI(
                                    # click = "bike_click" captures click coordinates into input$bike_click
                                    plotOutput("bike_line", height = "190px", click = "bike_click"),
                                    tags$div(style = "margin-top:7px;",
-                                            tags$p(style = "font-size:10px; color:#999; margin-bottom:3px;",
+                                            tags$p(style = "font-size:10px; color:#333; margin-bottom:3px;",
                                                    tags$i(class="glyphicon glyphicon-hand-up", style="margin-right:3px;"),
                                                    "Click a point to inspect:"
                                             ),
@@ -500,7 +500,7 @@ shinyUI(
                                    # click = "humidity_click" captures click coordinates into input$humidity_click
                                    plotOutput("humidity_pred_chart", height = "190px", click = "humidity_click"),
                                    tags$div(style = "margin-top:7px;",
-                                            tags$p(style = "font-size:10px; color:#999; margin-bottom:3px;",
+                                            tags$p(style = "font-size:10px; color:#333; margin-bottom:3px;",
                                                    tags$i(class="glyphicon glyphicon-hand-up", style="margin-right:3px;"),
                                                    "Click a point to inspect:"
                                             ),
@@ -568,7 +568,7 @@ shinyUI(
                                    class = "btn btn-primary btn-block"   # Yeti primary button — full width
                                  ),
                                  tags$p(
-                                   style = "font-size:11px; color:#888; margin-top:8px; margin-bottom:0;",
+                                   style = "font-size:11px; color:#333; margin-top:8px; margin-bottom:0;",
                                    "24-hour demand forecast for the selected city."
                                  )
                         ),
@@ -589,7 +589,7 @@ shinyUI(
                                           tags$div(tags$strong("Source"), " — fill rate > 60%")
                                  ),
                                  tags$p(
-                                   style = "font-size:11px; color:#888; margin:8px 0 0; font-style:italic;",
+                                   style = "font-size:11px; color:#333; margin:8px 0 0; font-style:italic;",
                                    "Circle size reflects station capacity."
                                  )
                         )
@@ -712,7 +712,7 @@ shinyUI(
                                    selected = "New York"   # NYC has live data from 2026-05-15
                                  ),
                                  tags$p(
-                                   style = "font-size:11px; color:#888; margin:4px 0 0;",
+                                   style = "font-size:11px; color:#333; margin:4px 0 0;",
                                    tags$i(class="glyphicon glyphicon-info-sign",
                                           style="margin-right:3px; color:#008cba;"),
                                    "Only cities polled by the Cloud Run GBFS poller are available here.",

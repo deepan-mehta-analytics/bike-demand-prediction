@@ -97,3 +97,40 @@ build_csv_header_block <- function(city, source, fmt_start, fmt_end, exported_at
     sep = "\n"                                                              # newline-separated, no trailing newline
   )
 }
+
+# ── Demand filter: level used on the All-cities map ───────────────────────────
+# Levels are city-local tertiles of the next 24 hours, so a city's peak slot is
+# always "large". The map therefore uses the level of the current (earliest)
+# forecast slot: "how busy is this city now compared with its next 24 hours".
+# Input:  levels — character vector of per-slot levels for ONE city
+#         times  — matching forecast times (POSIXct)
+# Output: single string "small" / "medium" / "large" (NA if no slots)
+current_slot_level <- function(levels, times) {
+  if (length(levels) == 0L) return(NA_character_)                          # no slots → unknown level
+  levels[which.min(times)]                                                 # level of the earliest forecast slot
+}
+
+# ── Demand selector: which level is picked after a button click ───────────────
+# One level at a time: clicking a level picks it, clicking the picked level
+# again clears the choice (NULL = show everything).
+# Input:  current — the picked level or NULL; clicked — "small" / "medium" / "large"
+# Output: the new picked level, or NULL
+next_selected_level <- function(current, clicked) {
+  if (!is.null(current) && identical(current, clicked)) return(NULL)       # same button twice → clear
+  clicked                                                                  # otherwise pick the clicked level
+}
+
+# ── Demand selector: popup listing when a city is at the picked level ─────────
+# Input:  city — display name; level — "small" / "medium" / "large"
+#         times — POSIXct forecast slots at that level; predictions — matching bikes/hr
+# Output: HTML string: heading plus one line per slot, earliest first
+level_slots_popup <- function(city, level, times, predictions) {
+  level_word <- c(small = "Low", medium = "Medium", large = "High")[[level]]  # internal level → plain word
+  order_idx  <- order(times)                                               # sort slots by time
+  lines <- sprintf("%s &nbsp; ~%s bikes/hr",                               # one line per slot
+                   format(times[order_idx], "%a %H:%M"),                   # e.g. "Fri 03:00"
+                   trimws(format(round(predictions[order_idx]), big.mark = ",")))  # rounded, thousands separator, no padding
+  paste0("<b>", city, "</b><br>",                                          # city name in bold
+         "<span style='color:#666;'>", level_word, " demand — next 24 h</span><br>",  # what the list shows
+         paste(lines, collapse = "<br>"))                                  # the slot lines
+}
