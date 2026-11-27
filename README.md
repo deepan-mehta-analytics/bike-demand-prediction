@@ -10,8 +10,8 @@ This project started as an **IBM Applied Data Science Capstone submission** — 
 
 - **R modelling pipeline** — six regression classes benchmarked on a chronological 80/20 split (OLS → Ridge → Lasso → Elastic Net → Random Forest); best result **R² 0.730 / RMSE 333.89 bikes/hr**, a 39% gain over baseline; per-city RF models for all six cities, including Paris (Vélib' Métropole, RMSE 20.59) and Chicago (Divvy, RMSE 200.69), size-capped since ML v4.5.1 so all six fit in one 512 MiB Cloud Run instance.
 - **Python FastAPI inference service** — per-city RF models served via a `/predict` endpoint on GCP Cloud Run, fed by live OpenWeather 5-day forecasts; full Shiny + FastAPI stack runs locally via Docker Compose.
-- **Bikecast Shiny dashboard** — Leaflet map with colour-coded demand markers and band filtering; city drill-down with GBFS live station data; Operator tab (fleet rebalancing alerts), Rider tab (availability score + best-time), GCP Stream tab (BigQuery station snapshots; the feeding poller is paused since June 2026 to hold cloud cost at zero and resumes with one `gcloud scheduler jobs resume` command), and per-city Feed Health panel.
-- **CI-enforced test suite** — 78 tests / 120 assertions across 9 test files (74/116 unit via `testthat`; 4/4 AppDriver via `shinytest2`), HTTP layer stubbed via `mockery`, enforced across two CI jobs on every push.
+- **Bikecast Shiny dashboard** — Leaflet map with colour-coded demand markers and a Low / Medium / High demand selector (pick a level to see where and when demand is at it over the next 24 h); city drill-down with GBFS live station data; Operator tab (fleet rebalancing alerts), Rider tab (availability score + best-time), GCP Stream tab (BigQuery station snapshots from the live Cloud Run poller, restarted 2026-11-27 behind hard cost limits after a June–November zero-cost pause), and per-city Feed Health panel.
+- **CI-enforced test suite** — 90 tests / 132 assertions across 10 test files (86/128 unit via `testthat`; 4/4 AppDriver via `shinytest2`), HTTP layer stubbed via `mockery`, enforced across two CI jobs on every push.
 
 **Engineering choices that signal the skills**
 
@@ -74,9 +74,9 @@ Knowing when *not* to reach for the managed service — and justifying the switc
 | Live station data | GBFS v2 (NYC / Paris / Chicago) · TfL BikePoint API (London) | Real-time available bikes per station |
 | Dashboard | R Shiny, shinythemes (Yeti), shinyjs | Live Bikecast 24-hr demand web app |
 | ML inference service *(v1.1)* | Python FastAPI + scikit-learn RF | `/predict` endpoint; per-city RF models (6 cities) |
-| Streaming pipeline *(v1.2; reactivated v1.6.0; paused June 2026, zero-cost hold)* | Cloud Run GBFS poller · Cloud Scheduler · BigQuery · bigrquery | GBFS → 5-min windowed station aggregations → Shiny GCP Stream tab |
+| Streaming pipeline *(v1.2; reactivated v1.6.0; paused June–November 2026; live again 2026-11-27 with hard cost limits)* | Cloud Run GBFS poller · Cloud Scheduler · BigQuery · bigrquery | GBFS → 5-min windowed station aggregations → Shiny GCP Stream tab |
 | Containerisation *(v1.1)* | Docker · Docker Compose · GCP Cloud Run | Reproducible local + cloud deployment |
-| Testing & CI *(v1.5; extended v1.7)* | testthat 3.x · shinytest2 · mockery · GitHub Actions | 120 assertions across 9 test files (78 tests: 74 unit + 4 AppDriver); 5-job CI gate on every push and PR |
+| Testing & CI *(v1.5; extended v1.7)* | testthat 3.x · shinytest2 · mockery · GitHub Actions | 132 assertions across 10 test files (90 tests: 86 unit + 4 AppDriver); 5-job CI gate on every push and PR, runners pinned to `ubuntu-26.04` (moved from 24.04 after a green trial, 2026-11-27) |
 | Development | RStudio, JupyterLab | Notebook authoring and Shiny development |
 
 ---
@@ -310,7 +310,7 @@ bike-demand-prediction/
 ├── Dockerfile.shiny                            # Containerises R Shiny app (rocker/shiny:4.4.3 + renv)
 ├── docker-compose.yml                          # Orchestrates Shiny + FastAPI services locally
 │
-├── tests/                                      # ── test suites (v1.7.0 — 78 tests, 120 assertions, CI-enforced)
+├── tests/                                      # ── test suites (90 tests, 132 assertions, CI-enforced)
 │   ├── testthat.R                              # Local run entrypoint: setwd(shiny_app/), test_dir()
 │   └── testthat/
 │       ├── helper-workdir.R                    # Sets cwd to shiny_app/ via rprojroot before each test file
@@ -321,6 +321,7 @@ bike-demand-prediction/
 │       ├── test-build-bike-chart.R             # 4 test_that blocks — C1 engine indicator subtitle (build_engine_subtitle_line)
 │       ├── test-stat-card.R                    # 4 test_that blocks — C3 derived stat-card counts (count_unique_cities, FORECAST_HOURS_CONSTANT)
 │       ├── test-download-handler.R             # 6 test_that blocks (10 assertions) — C6 CSV filename + header block
+│       ├── test-demand-filter.R                # 12 test_that blocks — demand selector: current-slot level, pick/clear, slot popups (2026-11-27)
 │       ├── test-gbfs-client.R                  # 16 test_that blocks (38 assertions) — GBFS/TfL parsers; mockery-stubbed HTTP
 │       └── test-bigquery-client.R              # 4 test_that blocks (4 assertions) — BQ city slug lookup tables
 │
@@ -418,7 +419,7 @@ A professional three-column dashboard built on the **Yeti Bootswatch** theme.
 **Features (v1.0):**
 - Live 24-hour forecast via OpenWeather API (8 × 3-hour slots)
 - Interactive Leaflet map with colour-coded demand markers
-- Demand filter toggle buttons (Low / Medium / High)
+- Demand selector buttons (Low / Medium / High) — pick one level to see where and when demand reaches it; click again to show all *(fixed 2026-11-27: the original toggles never changed the map)*
 - City drill-down with three charts — all click-to-inspect
 - Expand-to-modal on every chart for full-screen view
 - City comparison bar chart + summary table in the global overview
@@ -442,7 +443,7 @@ A professional three-column dashboard built on the **Yeti Bootswatch** theme.
 - **Chicago RF model** — city-specific Divvy model (RMSE 200.69 bikes/hr post-v4.5.1; 202.99 before; HOUR 0.40); replaces Seoul fallback proxy *(v1.4.0 ✅; size-capped in Python v4.5.1)*
 
 **Features (v1.5 — shipped):**
-- **testthat suite** — 37-test automated suite (63 assertions at v1.5.0 ship; 74 tests / 116 assertions after Sprint 2–3 additions across 8 test files; 78 tests / 120 assertions total including v1.7.0 shinytest2 AppDriver suite) — HTTP layer stubbed via `mockery`, enforced by GitHub Actions CI on every push and PR *(v1.5.0 ✅)*
+- **testthat suite** — 37-test automated suite (63 assertions at v1.5.0 ship; 74 tests / 116 assertions after Sprint 2–3 additions across 8 test files; 78 tests / 120 assertions total including v1.7.0 shinytest2 AppDriver suite; 90 / 132 after the 2026-11-27 demand-selector tests) — HTTP layer stubbed via `mockery`, enforced by GitHub Actions CI on every push and PR *(v1.5.0 ✅)*
 
 **Features (v1.6.0 — shipped):**
 - **GCP Stream pipeline reactivated** — `gbfs-poller` FastAPI service on Cloud Run + `gbfs-poller-cron` Cloud Scheduler (5-min cron, OIDC auth) replaces the v3.0.0 Dataflow path at zero always-free-tier cost; BQ table recreated with DAY partitioning and 7-day TTL; 6,032 rows confirmed at first automated cron window *(Sprint 1 — Workstream A ✅)*
@@ -574,7 +575,7 @@ Restart the Shiny app to pick up the new key. This is a runtime config change �
 
 ## 🧪 Tests
 
-The **testthat suite** (v1.5.0, extended through v1.6.0 Sprint 3) covers **74 tests / 116 assertions** across eight test files, enforced by the `testthat` CI job on every push. A dedicated **shinytest2 AppDriver suite** (v1.7.0) adds 4 browser-level integration tests covering demo-mode boot, reactive chain, city count, and Leaflet map render — run in a separate `shinytest2` CI job with Chromium.
+The **testthat suite** (v1.5.0, extended through v1.6.0 Sprint 3 and the 2026-11-27 demand selector) covers **86 tests / 128 assertions** across nine test files, enforced by the `testthat` CI job on every push. A dedicated **shinytest2 AppDriver suite** (v1.7.0) adds 4 browser-level integration tests covering demo-mode boot, reactive chain, city count, and Leaflet map render — run in a separate `shinytest2` CI job with Chromium.
 
 **Manual verification (current):**
 - **Chronological 80/20 train/test split** — time-aware holdout prevents data leakage by design
