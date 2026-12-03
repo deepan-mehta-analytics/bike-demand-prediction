@@ -1032,11 +1032,15 @@ shinyServer(function(input, output, session) {
   # Rebalancing key: red limit changes by city, so it is rendered here
   output$operator_key <- renderUI({
     th <- operator_thresholds()                                             # thresholds in force
+    cl <- operator_classified()                                             # classified stations
+    widened <- if (identical(as.character(operator_target()$level), "large") && any(cl$METHOD == "forecast")) {  # High next slot widens forecast stations
+      paste0(" (≤ ", th$red_max + 2L, " where only the city forecast is used)")  # wider limit for forecast-only stations
+    } else ""                                                               # no extra text otherwise
     row <- function(dot, head, tail) {                                      # one legend row
       tags$div(class = "legend-row", tags$div(class = paste("legend-dot", dot)), tags$div(tags$strong(head), tail))
     }
     tagList(
-      row("dot-red", "Runs out soon", paste0(" — expected ≤ ", th$red_max, " bikes in 30 min")),  # red limit
+      row("dot-red", "Runs out soon", paste0(" — expected ≤ ", th$red_max, " bikes in 30 min", widened)),  # red limit
       row("dot-green", "OK", ""),                                           # neither
       row("dot-blue", "Fills up soon", " — ≤ 2 free docks in 30 min"),  # fixed dock limit
       tags$p(style = "font-size:11px; color:#333; margin:8px 0 0; font-style:italic;",
@@ -1267,26 +1271,8 @@ shinyServer(function(input, output, session) {
     }
 
     # ── Colour and popup per station from its coming-demand class ──
-    stations <- operator_classified()                                      # live stations + NEED, EXPECTED_BIKES, METHOD
-    pick <- selected_need()                                                # picked class or NULL
-    if (!is.null(pick)) stations <- stations[stations$NEED == pick, , drop = FALSE]  # keep only the picked class
-    need_words <- c(runs_out = "RUNS OUT SOON — send bikes here",     # operator-facing wording per class
-                    ok = "OK — no action needed",
-                    fills_up = "FILLS UP SOON — bikes can be collected")
-    stations$marker_color <- unname(NEED_COLOURS[stations$NEED])           # hex colour per station
-    stations$marker_radius <- ifelse(is.na(stations$CAPACITY), 6L,         # unknown capacity → smallest circle
-                                     as.integer(pmax(6L, pmin(20L, stations$CAPACITY %/% 8L))))  # scale 6–20px by station capacity
-    bikes_text <- ifelse(is.na(stations$AVAILABLE_BIKES), "Bikes unknown (no van sent)",  # NA bikes are never a destination
-                         paste0(stations$AVAILABLE_BIKES, " / ", stations$CAPACITY, " bikes now"))
-    stations$popup <- paste0(                                              # HTML popup with coming-demand context
-      "<b style='font-size:13px;'>", stations$STATION_NAME, "</b><br>",
-      "<b style='color:", stations$marker_color, ";'>", unname(need_words[stations$NEED]), "</b><br>",
-      bikes_text, "<br>",
-      ifelse(is.na(stations$AVAILABLE_BIKES), "",                          # no expectation without a count
-             paste0("Expected in 30 min: <b>", round(stations$EXPECTED_BIKES), "</b> bikes (",
-                    ifelse(stations$METHOD == "history", "station history", "city forecast"), ")<br>")),
-      "<span style='color:#666;'>", stations$AVAILABLE_DOCKS, " dock spaces free</span>"
-    )
+    stations <- operator_marker_frame(operator_classified(), selected_need())  # filtered, coloured, zero-row safe
+    if (nrow(stations) == 0) return(base_map)                              # pick has no stations: keep the city map, the note explains
 
     base_map %>%
       addCircleMarkers(                                                    # one circle per station

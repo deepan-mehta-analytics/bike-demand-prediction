@@ -229,3 +229,27 @@ test_that("a station with unknown bikes is ok, spares nothing and is never a mov
   out <- suggest_moves(NULL, classified = cls)
   expect_false("S n" %in% c(out$moves$to, out$moves$from, out$sources$station))
 })
+
+# ── operator_marker_frame(): map markers for a picked class ──────────────────
+mk <- function() data.frame(STATION_NAME = c("a", "b"), LAT = c(1, 2), LNG = c(1, 2),  # two classified stations
+                            AVAILABLE_BIKES = c(1, NA), CAPACITY = c(20, NA), AVAILABLE_DOCKS = c(19, NA),
+                            NEED = c("runs_out", "ok"), EXPECTED_BIKES = c(0.4, NA),
+                            METHOD = c("history", "forecast"), stringsAsFactors = FALSE)  # NA bikes row included
+
+test_that("operator_marker_frame keeps only the picked class and builds popups", {
+  out <- operator_marker_frame(mk(), "runs_out")                           # pick running out
+  expect_equal(nrow(out), 1L)                                              # one station left
+  expect_match(out$popup, "RUNS OUT SOON")                                 # class wording
+  expect_equal(out$marker_color, unname(NEED_COLOURS["runs_out"]))         # class colour
+})
+
+test_that("operator_marker_frame says bikes unknown for NA bikes", {
+  out <- operator_marker_frame(mk(), NULL)                                 # nothing picked
+  expect_match(out$popup[2], "Bikes unknown")                              # NA bikes wording
+})
+
+test_that("operator_marker_frame is safe for a pick with no stations", {
+  out <- operator_marker_frame(mk(), "fills_up")                           # no fills_up stations
+  expect_equal(nrow(out), 0L)                                              # zero rows, no error
+  expect_true(all(c("marker_color", "marker_radius", "popup") %in% names(out)))  # columns still present
+})

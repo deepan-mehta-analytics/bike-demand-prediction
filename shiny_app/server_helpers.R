@@ -235,6 +235,39 @@ operator_classes <- function(stations, drain, th, now_utc, city, next_high, next
   out                                                                      # classified frame
 }
 
+# Map markers for the Operator map: filter to the picked class, add colour, size and popup
+# Input:  classified — operator_classes() output; pick — "runs_out"/"ok"/"fills_up" or NULL (all)
+# Output: the (possibly zero-row) frame plus marker_color, marker_radius, popup; never errors on zero rows
+operator_marker_frame <- function(classified, pick = NULL) {
+  stations <- classified                                                   # work on a copy
+  if (!is.null(pick)) stations <- stations[stations$NEED == pick, , drop = FALSE]  # keep only the picked class
+  n <- nrow(stations)                                                      # rows left to draw
+  need_words <- c(runs_out = "RUNS OUT SOON — send bikes here",       # operator-facing wording per class
+                  ok = "OK — no action needed",
+                  fills_up = "FILLS UP SOON — bikes can be collected")
+  if (n == 0) {                                                            # nothing to draw: typed empty columns
+    stations$marker_color <- character(0)                                  # no colours
+    stations$marker_radius <- integer(0)                                   # no sizes
+    stations$popup <- character(0)                                         # no popups
+    return(stations)                                                       # zero-row frame
+  }
+  stations$marker_color <- unname(NEED_COLOURS[stations$NEED])             # hex colour per station
+  stations$marker_radius <- ifelse(is.na(stations$CAPACITY), 6L,           # unknown capacity → smallest circle
+                                   as.integer(pmax(6L, pmin(20L, stations$CAPACITY %/% 8L))))  # scale 6–20px by capacity
+  bikes_text <- ifelse(is.na(stations$AVAILABLE_BIKES), "Bikes unknown (no van sent)",  # NA bikes are never a destination
+                       paste0(stations$AVAILABLE_BIKES, " / ", stations$CAPACITY, " bikes now"))
+  stations$popup <- paste0(                                                # HTML popup with coming-demand context
+    "<b style='font-size:13px;'>", stations$STATION_NAME, "</b><br>",
+    "<b style='color:", stations$marker_color, ";'>", unname(need_words[stations$NEED]), "</b><br>",
+    bikes_text, "<br>",
+    ifelse(is.na(stations$AVAILABLE_BIKES), "",                            # no expectation without a count
+           paste0("Expected in 30 min: <b>", round(stations$EXPECTED_BIKES), "</b> bikes (",
+                  ifelse(stations$METHOD == "history", "station history", "city forecast"), ")<br>")),
+    "<span style='color:#666;'>", stations$AVAILABLE_DOCKS, " dock spaces free</span>"
+  )
+  stations                                                                 # frame ready for addCircleMarkers
+}
+
 # Bikes each running-out station needs, and bikes every other station can spare
 # Output: list(need, spare) — numeric vectors, one value per row of classified
 operator_needs <- function(classified) {
