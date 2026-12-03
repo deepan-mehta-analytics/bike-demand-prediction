@@ -44,7 +44,7 @@ These datasets are optimised for machine learning and downstream analytics.
 ### 3. `feature_importance.csv`
 
 - Per-city Random Forest factor weights (columns `city`, `rank`, `feature`, `importance`; one block per city, six cities)
-- Exported from the trained v4.5.1 models by `models/export_feature_importance.py` in the [bike-demand-ml-system](https://github.com/deepan-mehta-analytics/bike-demand-ml-system) repo (`reports/feature_importance.csv` there) and copied here
+- Exported from the trained v4.5.2 models by `models/export_feature_importance.py` in the [bike-demand-ml-system](https://github.com/deepan-mehta-analytics/bike-demand-ml-system) repo (`reports/feature_importance.csv` there) and copied here
 - Drives the Live Map **What Drives Demand** chart (v1.8.0); `Dockerfile.shiny` copies it into the image, and the app falls back to this path when run from `shiny_app/`
 - Regenerate: run the export script in the ML repo, then copy the CSV here
 

@@ -8,7 +8,7 @@ This project started as an **IBM Applied Data Science Capstone submission** — 
 
 **What it became — across eight shipped versions**
 
-- **R modelling pipeline** — six regression classes benchmarked on a chronological 80/20 split (OLS → Ridge → Lasso → Elastic Net → Random Forest); best result **R² 0.730 / RMSE 333.89 bikes/hr**, a 39% gain over baseline; per-city RF models for all six cities, including Paris (Vélib' Métropole, RMSE 20.59) and Chicago (Divvy, RMSE 200.69), size-capped since ML v4.5.1 so all six fit in one 512 MiB Cloud Run instance.
+- **R modelling pipeline** — six regression classes benchmarked on a chronological 80/20 split (OLS → Ridge → Lasso → Elastic Net → Random Forest); best result **R² 0.730 / RMSE 333.89 bikes/hr**, a 39% gain over baseline; per-city RF models for all six cities, including Paris (Vélib' Métropole, RMSE 25.18) and Chicago (Divvy, RMSE 237.87), scored on a truly time-ordered hold-out since ML v4.5.2 and size-capped since ML v4.5.1 so all six fit in one 512 MiB Cloud Run instance.
 - **Python FastAPI inference service** — per-city RF models served via a `/predict` endpoint on GCP Cloud Run, fed by live OpenWeather 5-day forecasts; full Shiny + FastAPI stack runs locally via Docker Compose.
 - **Bikecast Shiny dashboard** — Leaflet map with colour-coded demand markers and a Low / Medium / High demand selector (pick a level to see where and when demand is at it over the next 24 h); city drill-down with GBFS live station data; Operator tab (fleet alerts plus a rebalancing planner that suggests which stations to move bikes between), Rider tab (best time to ride that skips night and rain, plus a ride-planner timeline), GCP Stream tab (BigQuery station snapshots from the live Cloud Run poller, with a LIVE / DELAYED / STOPPED feed-health check; restarted 2026-11-27 behind hard cost limits after a June–November zero-cost pause), and per-city Feed Health panel. Since v1.8.0 the forecasts use each city's local time and the real rain forecast.
 - **CI-enforced test suite** — 126 tests / 218 assertions across 15 test files (122/214 unit via `testthat`; 4/4 AppDriver via `shinytest2`), HTTP layer stubbed via `mockery`, enforced across two CI jobs on every push.
@@ -447,9 +447,9 @@ A professional three-column dashboard built on the **Yeti Bootswatch** theme.
 - **Feed Health panel** — colour-coded sidebar panel (LIVE / DELAYED / DOWN) per city; `reactiveTimer` auto-refresh every 5 min; graceful demo fallback when `OPENWEATHER_KEY` not set *(v1.3.0 ✅)*
 
 **Features (v1.4 — shipped):**
-- **Seoul RF model** — city-specific Seoul Open Data Plaza model (RMSE 1363.03 bikes/hr post-v4.5.1; 1386.77 in v4.5.0; was 1503.52 on 2022–2024 baseline; OA-15182, 35,063 rows 2022–2025); served via FastAPI endpoint *(v1.4.0 ✅; refreshed in Python v4.5.0, size-capped in v4.5.1)*
-- **Paris RF model** — city-specific Vélib' Métropole model (RMSE 20.59 bikes/hr post-v4.5.1; 20.51 post-v4.3.0; was 23.30 in v1.4.0 baseline; HOUR 0.72); replaces Seoul fallback proxy *(v1.4.0 ✅; refreshed in Python v4.3.0, size-capped in v4.5.1)*
-- **Chicago RF model** — city-specific Divvy model (RMSE 200.69 bikes/hr post-v4.5.1; 202.99 before; HOUR 0.40); replaces Seoul fallback proxy *(v1.4.0 ✅; size-capped in Python v4.5.1)*
+- **Seoul RF model** — city-specific Seoul Open Data Plaza model (RMSE 1637.84 bikes/hr post-v4.5.2 time-ordered split; 1363.03 post-v4.5.1; 1386.77 in v4.5.0; was 1503.52 on 2022–2024 baseline; OA-15182, 35,063 rows 2022–2025); served via FastAPI endpoint *(v1.4.0 ✅; refreshed in Python v4.5.0, size-capped in v4.5.1, re-scored in v4.5.2)*
+- **Paris RF model** — city-specific Vélib' Métropole model (RMSE 25.18 bikes/hr post-v4.5.2 time-ordered split; 20.59 post-v4.5.1; 20.51 post-v4.3.0; was 23.30 in v1.4.0 baseline); replaces Seoul fallback proxy *(v1.4.0 ✅; refreshed in Python v4.3.0, size-capped in v4.5.1, re-scored in v4.5.2)*
+- **Chicago RF model** — city-specific Divvy model (RMSE 237.87 bikes/hr post-v4.5.2 time-ordered split; 200.69 post-v4.5.1; 202.99 before); replaces Seoul fallback proxy *(v1.4.0 ✅; size-capped in Python v4.5.1, re-scored in v4.5.2)*
 
 **Features (v1.5 — shipped):**
 - **testthat suite** — 37-test automated suite (63 assertions at v1.5.0 ship; 74 tests / 116 assertions after Sprint 2–3 additions across 8 test files; 78 tests / 120 assertions total including v1.7.0 shinytest2 AppDriver suite; 90 / 132 after the 2026-11-27 demand-selector tests) — HTTP layer stubbed via `mockery`, enforced by GitHub Actions CI on every push and PR *(v1.5.0 ✅)*
@@ -586,7 +586,7 @@ SEOUL_API_KEY=your_actual_seoul_key_here
 
 Restart the Shiny app to pick up the new key. This is a runtime config change — no version bump, no code release, no Docker rebuild.
 
-> Note: the ML training pipeline (`bike-demand-ml-system` repo, Python `v4.5.1`) uses Seoul OA-15182 historical data from the same `data.seoul.go.kr` platform, but as a **public dataset download** that requires no authentication. The `SEOUL_API_KEY` here is only for the live-station endpoint.
+> Note: the ML training pipeline (`bike-demand-ml-system` repo, Python `v4.5.2`) uses Seoul OA-15182 historical data from the same `data.seoul.go.kr` platform, but as a **public dataset download** that requires no authentication. The `SEOUL_API_KEY` here is only for the live-station endpoint.
 
 ---
 
@@ -641,7 +641,7 @@ The dashboard ships with a production-grade infrastructure layer built across v1
 | **Cloud Run autoscale** | `maxScale=20`, `concurrency=80`, `min-instances=0`; startup CPU boost enabled; 300 s request timeout |
 | **OIDC keyless auth** | No stored service-account keys; GBFS poller uses workload-identity federation; kill-switch is private (invoke-only) |
 | **BigQuery 7-day TTL** | Station-snapshot partitions expire after 604,800 s — data retention is cost-bounded by design |
-| **Per-city RF models** | 6 independent Random Forest models trained on city-native data; served via FastAPI on Cloud Run (RMSE: Seoul 1,363, NYC 469, London 313, Chicago 201, DC 120, Paris 20.6 bikes/hr — ML v4.5.1); size-capped and stored compressed (38 MB for six) so all fit in one 512 MiB instance, with a CI size gate |
+| **Per-city RF models** | 6 independent Random Forest models trained on city-native data; served via FastAPI on Cloud Run (RMSE on each city's newest 20% of hours: Seoul 1,638, NYC 662, London 313, Chicago 238, DC 123, Paris 25.2 bikes/hr — ML v4.5.2); size-capped and stored compressed (38 MB for six) so all fit in one 512 MiB instance, with a CI size gate |
 | **6-job CI pipeline** | `python-check` → `r-check` → `testthat` → `shinytest2` → `docker-compose-build`, plus `runner-pin-guard` (fails on any `*-latest` runner); `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24` at workflow level |
 | **shinytest2 AppDriver suite** | 4 `AppDriver` browser-level tests (v1.7.0): demo-mode boot, city-selector reactive chain, 6-city demo count, Leaflet map render — runs in CI with Chromium, auto-skips without it |
 | **GCP cost monitoring** | Daily Cloud Run cost-audit with Slack and email alerts (also alerts when the station feed stops); registry cleanup policy (keep-recent-5); billing budget alerts at ₹250/₹500/₹1,000; kill-switch chain verified end-to-end |
@@ -681,7 +681,7 @@ The capstone presentation covers the full pipeline from data collection through 
 - **Python RF weaker than R RF** — Python Random Forest achieves R²=0.518 / RMSE=376.7 bikes/hr vs R Track R²=0.730 / RMSE=333.89; gap is attributable to richer feature engineering and original-scale modelling in the R pipeline
 - **Lasso / Elastic Net over-penalised on Python track** — both produce negative R² at α=0.1 on the normalised target, indicating regularisation is too aggressive at that scale
 - **IBM model scored on Track 2 test set** — RMSE 342.60, R² 0.6723; see IBM Deployed Model section for full comparison
-- **Paris RMSE (20.59 post-v4.5.1; 20.51 post-v4.3.0; was 23.30 in v1.4.0 baseline) uses normalised MEAN scale** — Vélib' source data reports individual station averages (~50–500 bikes/hr), not city-wide summed volume; value is correct relative to the training data distribution. The v4.3.0 refresh applied a timezone fix (Paris-local wall-clock alignment) plus a 2022 source-export drop (data-quality gate; reversible)
+- **Paris RMSE (25.18 post-v4.5.2; 20.59 post-v4.5.1; 20.51 post-v4.3.0; was 23.30 in v1.4.0 baseline) uses normalised MEAN scale** — Vélib' source data reports individual station averages (~50–500 bikes/hr), not city-wide summed volume; value is correct relative to the training data distribution. The v4.3.0 refresh applied a timezone fix (Paris-local wall-clock alignment) plus a 2022 source-export drop (data-quality gate; reversible)
 - **OpenWeather free tier** — new API keys take up to 2 hours to activate and calls are rate-limited; a budget choice for this demo. Production option: a paid OpenWeather plan for higher call limits at scale
 - **Full reactive coverage not yet implemented** — `server.R` and `ui.R` reactive flows have a golden-path `shinytest2` AppDriver suite (v1.7.0: 4 tests — demo boot, city selector, city count, Leaflet map). Full multi-city, multi-tab coverage is the next testing layer (see Production Readiness — scaling path)
 - **Seoul live-station coverage is sample-key-only by default** — `shiny_app/gbfs_client.R::parse_seoul_openapi()` ships and runs on Seoul Open API's public `"sample"` key, returning 5 real stations near Mapo-gu (verified in commit `8682242`). Full ~1,471-station coverage is a `.Renviron` upgrade (`SEOUL_API_KEY=<registered_key>`) documented under "Optional — Seoul full-coverage upgrade" in How to Run — it is not a code release or backlog feature
@@ -699,7 +699,7 @@ The capstone presentation covers the full pipeline from data collection through 
 - [x] Convert Python RMSE to original scale — inverse min-max; RF RMSE 376.7 bikes/hr
 - [x] `requirements.txt` (Python) and `install_packages.R` (R) added
 - [x] IBM model scored on held-out test set — RMSE 342.60, R² 0.6723
-- [x] Pin R packages via `renv::snapshot()` — `renv.lock` (R 4.4.3, 139 packages pinned at v1.0.0 ship; 209 today after `bigrquery` + `testthat` + `mockery` + `shinytest2` additions in v1.2 / v1.5 / v1.7)
+- [x] Pin R packages via `renv::snapshot()` — `renv.lock` (R 4.4.3, 139 packages pinned at v1.0.0 ship; 211 today after `bigrquery` + `testthat` + `mockery` + `shinytest2` additions in v1.2 / v1.5 / v1.7)
 - [x] Add LICENSE (MIT up to v1.8.0; All Rights Reserved from 2026-12-03)
 - [x] Add GitHub Actions CI — Python + R smoke tests, `model.csv` integrity check
 
@@ -747,7 +747,7 @@ The capstone presentation covers the full pipeline from data collection through 
 
 - [x] `shiny_app/bigquery_client.R` — BQ service-account auth, `query_city_trend()` (2h rolling window), `query_latest_snapshot()` (newest window per city)
 - [x] GCP Stream tab — `bigrquery` queries `bike_demand.station_snapshots`; ggplot2 ribbon (min/max band) + avg line; auto-refresh every 5 min
-- [x] `renv.lock` — bigrquery 1.6.2 + 22 deps added via `renv::record()` (182 packages total at v1.2.0 ship; 209 today after v1.5 `testthat` + `mockery` and v1.7 `shinytest2` additions)
+- [x] `renv.lock` — bigrquery 1.6.2 + 22 deps added via `renv::record()` (182 packages total at v1.2.0 ship; 211 today after v1.5 `testthat` + `mockery` and v1.7 `shinytest2` additions)
 - [x] Graceful degradation — tab shows 3-step setup instructions when `GOOGLE_APPLICATION_CREDENTIALS` not set
 
 ### ✅ v1.3.0 — Released (2026-05-17)
@@ -761,9 +761,9 @@ The capstone presentation covers the full pipeline from data collection through 
 
 ### ✅ v1.4.0 — Released (2026-05-18)
 
-- [x] Seoul RF model — Seoul Open Data Plaza OA-15182 (2022–2025, 35,063 rows; refreshed in Python v4.5.0); RMSE **1386.77** bikes/hr post-v4.5.0 (was 1503.52 on 2022–2024 baseline); served via FastAPI endpoint
-- [x] Paris RF model — Vélib' Métropole open data (2023–2024, 17,539 rows; 2022 dropped in v4.3.0 as a data-quality gate); RMSE **20.51** bikes/hr post-v4.3.0 (was 23.30 in v1.4.0 baseline); HOUR (0.71) top feature; replaces Seoul fallback
-- [x] Chicago RF model — Divvy quarterly CSVs (2019–2022, 32,720 rows); RMSE **202.99** bikes/hr; HOUR + TEMPERATURE (0.39 each); replaces Seoul fallback
+- [x] Seoul RF model — Seoul Open Data Plaza OA-15182 (2022–2025, 35,063 rows; refreshed in Python v4.5.0); RMSE **1386.77** bikes/hr post-v4.5.0 (was 1503.52 on 2022–2024 baseline; 1637.84 under ML v4.5.2's time-ordered split); served via FastAPI endpoint
+- [x] Paris RF model — Vélib' Métropole open data (2023–2024, 17,539 rows; 2022 dropped in v4.3.0 as a data-quality gate); RMSE **20.51** bikes/hr post-v4.3.0 (was 23.30 in v1.4.0 baseline; 25.18 under ML v4.5.2's time-ordered split); HOUR (0.71) top feature; replaces Seoul fallback
+- [x] Chicago RF model — Divvy quarterly CSVs (2019–2022, 32,720 rows); RMSE **202.99** bikes/hr at ship (237.87 under ML v4.5.2's time-ordered split); HOUR + TEMPERATURE (0.39 each at ship); replaces Seoul fallback
 
 ### ✅ v1.6.0 — Released (2026-05-28)
 
@@ -795,7 +795,7 @@ The capstone presentation covers the full pipeline from data collection through 
 
 ### 🔮 Backlog — Priority Ordered
 
-- [x] Washington DC added — Capital Bikeshare GBFS v2, RF model RMSE 119.31 bikes/hr
+- [x] Washington DC added — Capital Bikeshare GBFS v2, RF model RMSE 119.31 bikes/hr at ship (123.42 under ML v4.5.2's time-ordered split)
 - [x] ~~**Priority 4**~~ — Train Paris + Chicago RF models (v1.4.0) ✅ Shipped 2026-05-18
 - [x] ~~**Priority 5**~~ — testthat suite (36 tests / 62 assertions at v1.5.0 ship; 74 tests / 116 assertions after Sprint 2–3 across 8 test files; 78 tests / 120 assertions total after v1.7.0 shinytest2 AppDriver additions across 9 test files) covering model_prediction.R, server_helpers.R, gbfs_client.R, bigquery_client.R + GitHub Actions CI ✅ Shipped 2026-05-19 (v1.5.0); extended through v1.7.0 (2026-06-02)
 - [x] ~~**Priority 7**~~ — Seoul GBFS integration ✅ Shipped on `sample` key 2026-05-17 (commit `8682242`); full-coverage upgrade demoted 2026-05-23 to runtime `.Renviron` config — see "Optional — Seoul full-coverage upgrade" in How to Run
@@ -830,9 +830,9 @@ Sathishkumar V.E., Park J., Cho Y. (2020). *Using data mining techniques for bik
 | **Seoul** | Seoul Open Data Plaza OA-15182 + Open-Meteo | 35,063 hourly rows | 2022–2025 | Replaces UCI baseline for the Python RF model (v4.5.0); public download, no auth |
 | **Paris** | Vélib' Métropole open data + Open-Meteo | 17,539 hourly rows | 2023–2024 | 2022 export dropped as data-quality gate (aggregation anomaly vs 2023–2024; reversible) |
 | **Chicago** | Divvy quarterly trip CSVs + Open-Meteo | 32,720 hourly rows | 2019–2022 | Trip-level CSVs aggregated to hourly station demand |
-| **New York** | BigQuery `new_york_citibike` + Open-Meteo | 34,187 hourly rows | 2014–2018 | Public dataset; fetched via `data/fetch_nyc_weather.py`; RMSE 469.26 bikes/hr (ML v4.5.1) |
-| **Washington DC** | Capital Bikeshare trip CSVs + Open-Meteo | 37,663 hourly rows | 2014–2018 | Aggregated via `data/fetch_dc_weather.py`; RMSE 119.54 bikes/hr (ML v4.5.1) |
-| **London** | Kaggle London Bike Sharing (TfL) | 17,414 hourly rows | 2015–2017 | Weather included in the Kaggle file; prepared via `data/prepare_city_data.py`; RMSE 312.75 bikes/hr (ML v4.5.1) |
+| **New York** | BigQuery `new_york_citibike` + Open-Meteo | 34,187 hourly rows | 2014–2018 | Public dataset; fetched via `data/fetch_nyc_weather.py`; RMSE 661.78 bikes/hr (ML v4.5.2; fast ridership growth and a 2016–17 source gap) |
+| **Washington DC** | Capital Bikeshare trip CSVs + Open-Meteo | 37,663 hourly rows | 2014–2018 | Aggregated via `data/fetch_dc_weather.py`; RMSE 123.42 bikes/hr (ML v4.5.2) |
+| **London** | Kaggle London Bike Sharing (TfL) | 17,414 hourly rows | 2015–2017 | Weather included in the Kaggle file; prepared via `data/prepare_city_data.py`; RMSE 312.75 bikes/hr (ML v4.5.2) |
 
 ### Data terms and attribution
 
