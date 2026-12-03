@@ -386,7 +386,9 @@ shinyUI(
                         ),
                         
                         tags$div(class = "dash-footer",
-                                 uiOutput("data_source_footer", inline = TRUE)  # B3: reactive source claim
+                                 uiOutput("data_source_footer", inline = TRUE),  # B3: reactive source claim
+                                 tags$div(style = "margin-top:4px;",            # data-licence credits (TfL requires the exact wording)
+                                          "Powered by TfL Open Data. Station data: Lyft (Citi Bike, Divvy, Capital Bikeshare), Vélib' Métropole, Seoul Open Data Plaza. Not affiliated with any operator. © 2026 Deepan Mehta. All rights reserved.")  # credits + ownership line
                         )
                         
                ),  # end dash-left

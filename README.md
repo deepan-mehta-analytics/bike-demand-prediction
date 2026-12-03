@@ -700,7 +700,7 @@ The capstone presentation covers the full pipeline from data collection through 
 - [x] `requirements.txt` (Python) and `install_packages.R` (R) added
 - [x] IBM model scored on held-out test set — RMSE 342.60, R² 0.6723
 - [x] Pin R packages via `renv::snapshot()` — `renv.lock` (R 4.4.3, 139 packages pinned at v1.0.0 ship; 209 today after `bigrquery` + `testthat` + `mockery` + `shinytest2` additions in v1.2 / v1.5 / v1.7)
-- [x] Add MIT LICENSE (2026, Deepan Mehta)
+- [x] Add LICENSE (MIT up to v1.8.0; All Rights Reserved from 2026-12-03)
 - [x] Add GitHub Actions CI — Python + R smoke tests, `model.csv` integrity check
 
 ### ✅ v1.1 — Shipped
@@ -834,6 +834,18 @@ Sathishkumar V.E., Park J., Cho Y. (2020). *Using data mining techniques for bik
 | **Washington DC** | Capital Bikeshare trip CSVs + Open-Meteo | 37,663 hourly rows | 2014–2018 | Aggregated via `data/fetch_dc_weather.py`; RMSE 119.54 bikes/hr (ML v4.5.1) |
 | **London** | Kaggle London Bike Sharing (TfL) | 17,414 hourly rows | 2015–2017 | Weather included in the Kaggle file; prepared via `data/prepare_city_data.py`; RMSE 312.75 bikes/hr (ML v4.5.1) |
 
+### Data terms and attribution
+
+Each source keeps its own licence and terms; this project follows them and is not affiliated with or endorsed by any bike-share operator or transport authority. Operator names are used only to identify where the data comes from.
+
+| Source | Terms |
+|---|---|
+| London live stations (TfL BikePoint) | Powered by TfL Open Data — [TfL Transport Data Service terms](https://tfl.gov.uk/corporate/terms-and-conditions/transport-data-service) (based on the Open Government Licence v2.0) |
+| New York, Chicago, Washington DC (Citi Bike, Divvy, Capital Bikeshare) | Data provided by Lyft Bikes and Scooters, LLC under each system's data licence agreement (e.g. [Citi Bike](https://ride.citibikenyc.com/data-sharing-policy)); names and logos belong to their owners |
+| Paris (Vélib' Métropole) | [Licence Ouverte / Open Licence (Etalab)](https://prim.iledefrance-mobilites.fr/en/apis/idfm-velib) |
+| Seoul (Seoul Open Data Plaza) | Terms on the [dataset page](https://data.seoul.go.kr/dataList/OA-15182/F/1/datasetView.do) |
+| Weather (Open-Meteo, OpenWeather) | Each provider's attribution terms ([Open-Meteo](https://open-meteo.com/), [OpenWeather](https://openweathermap.org/)) |
+
 ---
 
 ## 👤 Author
@@ -845,6 +857,12 @@ Sathishkumar V.E., Park J., Cho Y. (2020). *Using data mining techniques for bik
 - Experience in ETL pipelines, predictive modelling, and interactive dashboards
 
 🔗 GitHub: [deepan-mehta-analytics](https://github.com/deepan-mehta-analytics)
+
+---
+
+## 📄 License
+
+**All rights reserved.** © 2026 Deepan Mehta. The code is published for viewing only; no licence is granted to use, copy, modify or distribute it without written permission — see [LICENSE](LICENSE). Versions up to and including `7f5b1c0` (release `v1.8.0`) were released under the MIT License, and copies of those versions stay under it.
 
 ---
 
