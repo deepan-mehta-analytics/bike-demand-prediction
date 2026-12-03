@@ -1270,9 +1270,16 @@ shinyServer(function(input, output, session) {
   # ── Reactives ────────────────────────────────────────────────────────────
 
   rider_city_data <- reactive({                                            # forecast rows for selected rider city
-    city_weather_bike_df() %>%                                             # () — reactive; full 5-city 24h frame
+    tz <- city_timezone(input$rider_city)                                  # city zone (F1: show local time)
+    city_weather_bike_df() %>%                                             # () — reactive; full 6-city 24h frame
       filter(CITY_ASCII == input$rider_city) %>%                          # filter to chosen city
-      arrange(FORECASTDATETIME_DT)                                        # ensure chronological order
+      arrange(FORECASTDATETIME_DT) %>%                                    # ensure chronological order
+      mutate(LOCAL_DT   = lubridate::with_tz(FORECASTDATETIME_DT, tz),    # same instant in the city's zone
+             TIME_LABEL = format(LOCAL_DT, "%H:%M"))                      # local HH:MM label
+  })
+
+  rider_pick <- reactive({                                                 # shared best-time rule (card + timeline)
+    best_ride_slot(rider_city_data())                                      # list(best, reasons, all_wet)
   })
 
   rider_stations <- reactive({                                             # live GBFS stations for selected rider city
@@ -1300,7 +1307,7 @@ shinyServer(function(input, output, session) {
 
     cards <- lapply(seq_len(nrow(df)), function(i) {                      # one card per forecast slot
       row       <- df[i, ]                                                 # single-row data frame
-      time_lbl  <- format(row$FORECASTDATETIME_DT, "%H:%M")               # e.g. "09:00"
+      time_lbl  <- row$TIME_LABEL                                         # local time, e.g. "09:00"
       level     <- row$BIKE_PREDICTION_LEVEL                               # "small" / "medium" / "large"
 
       badge_cls <- switch(level,                                           # map level to Yeti label class
@@ -1330,17 +1337,24 @@ shinyServer(function(input, output, session) {
 
   # ── Best time to ride recommendation ──────────────────────────────────────
 
-  output$rider_best_time <- renderUI({                                     # lowest-demand slot in 24h window
-    df <- rider_city_data()
-    if (nrow(df) == 0) return(NULL)
+  output$rider_best_time <- renderUI({                                     # quiet, dry, waking-hours slot (best_ride_slot)
+    df   <- rider_city_data()                                              # the city's slots, local time
+    pick <- rider_pick()                                                   # shared rule
+    if (nrow(df) == 0 || is.na(pick$best)) return(NULL)                    # nothing to recommend
 
-    best_row   <- df %>% slice_min(BIKE_PREDICTION, n = 1L, with_ties = FALSE)  # slot with fewest predicted bikes
-    best_time  <- format(best_row$FORECASTDATETIME_DT, "%H:%M")          # e.g. "14:00"
-    best_pred  <- scales::comma(best_row$BIKE_PREDICTION)                 # formatted integer
-    first_time <- format(df$FORECASTDATETIME_DT[1], "%H:%M")             # next (soonest) slot time
-
-    is_now     <- best_time == first_time                                 # TRUE if best time is now
-    time_desc  <- if (is_now) "Now (next 3 hours)" else paste0("Around ", best_time)
+    best_row  <- df[pick$best, ]                                           # the chosen slot
+    best_time <- best_row$TIME_LABEL                                       # local HH:MM
+    zone      <- best_row$TZ_ABBR                                          # e.g. "KST"
+    is_now    <- pick$best == 1L                                           # soonest slot is the best
+    wind_txt  <- wind_word(best_row$WIND_SPEED)                            # "light wind" etc.
+    headline  <- if (pick$all_wet) {                                       # rain all day
+      paste0("Rain all day. Quietest waking time: ", best_time, " ", zone, ". Take a rain jacket.")
+    } else if (is_now) {
+      paste0("Now (next 3 hours) — quiet and dry, ", wind_txt, ".")
+    } else {
+      paste0("Best: around ", best_time, " ", zone, " — quiet and dry, ", wind_txt, ".")
+    }
+    skipped <- ride_skip_summary(df$TIME_LABEL, pick$reasons)              # "18:00 (rain); 00:00 (night)"
 
     level     <- best_row$BIKE_PREDICTION_LEVEL
     badge_cls <- switch(level,                                            # Yeti label for the best-slot demand level
@@ -1354,19 +1368,73 @@ shinyServer(function(input, output, session) {
     )
 
     tags$div(class = "dash-card",
-      tags$h5("Best Time to Ride Today"),
+      tags$h5("Best Time to Ride (Next 24 h)"),
       tags$div(class = "well", style = "padding:12px; margin-bottom:0; background:#f9fbfc;",
-        tags$p(style = "margin:0 0 5px;",                                # time with clock icon
+        tags$p(style = "margin:0 0 5px;",                                # recommendation with clock icon
           tags$i(class = "glyphicon glyphicon-time",
                  style = "color:#43ac6a; margin-right:6px;"),
-          tags$strong(time_desc)
+          tags$strong(headline)
         ),
-        tags$p(style = "font-size:12px; color:#555; margin:0;",          # demand level + count
+        tags$p(style = "font-size:12px; color:#333; margin:0 0 4px;",    # demand level + count
           "Demand: ", tags$span(class = badge_cls, level_text),
-          " — ", best_pred, " bikes predicted"
-        )
+          " — ", scales::comma(round(best_row$BIKE_PREDICTION)), " bikes/hr predicted"
+        ),
+        if (nzchar(skipped))                                              # which slots were ruled out
+          tags$p(style = "font-size:11.5px; color:#444; margin:0;", "Skipped: ", skipped)
       )
     )
+  })
+
+
+  # ── Ride planner timeline (right pane) ────────────────────────────────────
+
+  output$rider_timeline <- renderPlot({                                    # demand / temperature / rain / wind rows
+    df   <- rider_city_data()                                              # local-time slots
+    pick <- rider_pick()                                                   # same rule as the card
+    req(nrow(df) > 0)                                                      # wait for data
+    rain <- if (is.null(df$RAIN_MM_3H)) rep(0, nrow(df)) else df$RAIN_MM_3H  # mm per 3 h
+    prob <- if (is.null(df$RAIN_PROB)) rep(0, nrow(df)) else df$RAIN_PROB    # chance of rain 0-1
+    rows <- c("Demand (bikes/hr)", "Temperature (°C)", "Rain (mm / 3 h)", "Wind (km/h)")  # facet order
+    mark <- ifelse(seq_len(nrow(df)) %in% pick$best, "best",               # ★ slot
+                   ifelse(pick$reasons == "", "ok", "skip"))               # greyed when ruled out
+    long <- rbind(                                                         # one long frame, one block per row
+      data.frame(LOCAL_DT = df$LOCAL_DT, metric = rows[1], value = df$BIKE_PREDICTION,
+                 fill = ifelse(mark == "skip", "skip", as.character(df$BIKE_PREDICTION_LEVEL)),
+                 label = ifelse(mark == "best", "\u2605 best", pick$reasons)),  # ★ or the skip reason
+      data.frame(LOCAL_DT = df$LOCAL_DT, metric = rows[2], value = df$TEMPERATURE, fill = "line",
+                 label = paste0(round(df$TEMPERATURE), "°")),
+      data.frame(LOCAL_DT = df$LOCAL_DT, metric = rows[3], value = rain, fill = "rain",
+                 label = ifelse(prob > 0, paste0(round(100 * prob), "%"), "")),  # chance of rain on the bar
+      data.frame(LOCAL_DT = df$LOCAL_DT, metric = rows[4], value = round(df$WIND_SPEED * 3.6), fill = "line",
+                 label = round(df$WIND_SPEED * 3.6))                       # m/s → km/h
+    )
+    long$metric <- factor(long$metric, levels = rows)                      # keep the row order
+    bars  <- long[long$metric %in% rows[c(1, 3)], ]                        # demand + rain as bars
+    lines <- long[long$metric %in% rows[c(2, 4)], ]                        # temperature + wind as lines
+    fills <- c(small = "#43ac6a", medium = "#e99002", large = "#f04124",   # Low / Medium / High
+               skip = "#c8ccd0", rain = "#4a90c2", line = "#004e7c")       # ruled out / rain / unused
+    ggplot() +
+      geom_col(data = bars, aes(x = LOCAL_DT, y = value, fill = fill),
+               width = 3 * 3600 * 0.8, show.legend = FALSE) +              # one bar per 3-hour slot
+      geom_text(data = bars, aes(x = LOCAL_DT, y = value, label = label),
+                vjust = -0.4, size = 2.8, colour = "#333") +               # ★ / reason / rain chance
+      geom_line(data = lines, aes(x = LOCAL_DT, y = value), colour = "#004e7c") +
+      geom_point(data = lines, aes(x = LOCAL_DT, y = value), colour = "#004e7c", size = 1.5) +
+      geom_text(data = lines, aes(x = LOCAL_DT, y = value, label = label),
+                vjust = -0.8, size = 2.6, colour = "#333") +               # value labels
+      facet_wrap(~metric, ncol = 1, scales = "free_y") +                   # shared local-time x-axis
+      scale_fill_manual(values = fills) +
+      scale_y_continuous(expand = expansion(mult = c(0.05, 0.35))) +       # room for labels
+      scale_x_datetime(date_labels = "%H:%M", breaks = df$LOCAL_DT,
+                       timezone = city_timezone(input$rider_city)) +
+      labs(x = paste0("Local time (", df$TZ_ABBR[1], ")"), y = NULL,
+           subtitle = "\u2605 = best slot · grey = skipped
+(night 22:00-06:00, or rain)") +
+      theme_minimal() +
+      theme(plot.subtitle = element_text(size = 9, colour = "#444"),
+            strip.text = element_text(face = "bold", hjust = 0, size = 9),
+            axis.text.x = element_text(angle = 30, hjust = 1, size = 8),
+            panel.grid.minor = element_blank())
   })
 
 
@@ -1396,9 +1464,9 @@ shinyServer(function(input, output, session) {
     total_bikes <- if (has_gbfs) scales::comma(sum(stations$AVAILABLE_BIKES, na.rm = TRUE)) else NULL
     n_stations  <- nrow(stations)
 
-    best_row    <- df %>% slice_min(BIKE_PREDICTION, n = 1L, with_ties = FALSE)
-    best_time   <- format(best_row$FORECASTDATETIME_DT, "%H:%M")
-    first_time  <- format(first_row$FORECASTDATETIME_DT, "%H:%M")
+    pick        <- rider_pick()                                           # same rule as the best-time card
+    best_time   <- if (is.na(pick$best)) first_row$TIME_LABEL else df$TIME_LABEL[pick$best]  # local HH:MM
+    first_time  <- first_row$TIME_LABEL                                   # soonest slot, local
 
     tags$div(class = "dash-card",
       tags$h5("Availability Summary"),
@@ -1428,14 +1496,14 @@ shinyServer(function(input, output, session) {
           tags$p(style = "margin:0;",
             tags$i(class = "glyphicon glyphicon-thumbs-up",
                    style = "color:#43ac6a; margin-right:4px;"),
-            "Quietest window today: ", tags$strong(best_time),
-            " — a good time to plan your ride."
+            "Best time to ride: ", tags$strong(best_time),
+            " — see the ride planner for why."
           )
         else
           tags$p(style = "margin:0;",
             tags$i(class = "glyphicon glyphicon-thumbs-up",
                    style = "color:#43ac6a; margin-right:4px;"),
-            "Now is already the quietest window in today's forecast."
+            "Now is already the best time to ride in the next 24 hours."
           )
       )
     )

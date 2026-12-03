@@ -253,3 +253,44 @@ level_slots_popup <- function(city, level, times, predictions, tz = "UTC") {  # 
          "<span style='color:#666;'>", level_word, " demand — next 24 h</span><br>",  # what the list shows
          paste(lines, collapse = "<br>"))                                  # the slot lines
 }
+
+# ── Rider: best time to ride in the next 24 h (2026-12-03) ────────────────────
+# One rule shared by the sidebar card and the ride-planner timeline:
+# waking hours only (local 06:00-22:00), skip wet slots (> 0.2 mm in the 3 h
+# or a 50%+ chance of rain), take the quietest slot, lighter wind breaks ties.
+# Input:  df — forecast slots with HOURS (local hour), BIKE_PREDICTION,
+#         optional RAIN_MM_3H / RAIN_PROB / WIND_SPEED
+# Output: list(best = row index or NA, reasons = "" / "night" / "rain" per
+#         slot, all_wet = TRUE when every waking slot is wet)
+best_ride_slot <- function(df) {
+  n <- nrow(df)                                                            # number of slots
+  if (is.null(df) || n == 0) return(list(best = NA_integer_, reasons = character(0), all_wet = FALSE))
+  hour  <- as.integer(as.character(df$HOURS))                              # local hour 0-23 (factor-safe)
+  rain  <- if (is.null(df$RAIN_MM_3H)) rep(0, n) else df$RAIN_MM_3H        # older frames had no rain column
+  prob  <- if (is.null(df$RAIN_PROB))  rep(0, n) else df$RAIN_PROB         # likewise for chance of rain
+  wind  <- if (is.null(df$WIND_SPEED)) rep(0, n) else df$WIND_SPEED        # m/s; 0 if unknown
+  rain[is.na(rain)] <- 0; prob[is.na(prob)] <- 0; wind[is.na(wind)] <- 0   # missing values count as calm and dry
+  waking <- hour >= 6 & hour <= 22                                         # local 06:00-22:00 inclusive
+  wet    <- rain > 0.2 | prob >= 0.5                                       # rain amount or likely rain
+  reasons <- ifelse(!waking, "night", ifelse(wet, "rain", ""))             # why a slot can't be the pick
+  rank_in <- function(idx) idx[order(df$BIKE_PREDICTION[idx], wind[idx])][1]  # quietest, then calmest
+  ok <- which(waking & !wet)                                               # dry waking slots
+  if (length(ok) > 0) return(list(best = rank_in(ok), reasons = reasons, all_wet = FALSE))
+  awake <- which(waking)                                                   # no dry slot → any waking slot
+  if (length(awake) > 0) return(list(best = rank_in(awake), reasons = reasons, all_wet = TRUE))
+  list(best = rank_in(seq_len(n)), reasons = reasons, all_wet = FALSE)     # guard: no waking slot at all
+}
+
+# Skipped slots as one line, rain first: "18:00 (rain); 00:00, 03:00 (night)"
+ride_skip_summary <- function(labels, reasons) {
+  parts <- vapply(c("rain", "night"), function(r) {                        # one group per reason
+    hit <- labels[reasons == r]                                            # times skipped for this reason
+    if (length(hit) == 0) "" else paste0(paste(hit, collapse = ", "), " (", r, ")")
+  }, character(1))
+  paste(parts[parts != ""], collapse = "; ")                               # join the non-empty groups
+}
+
+# Wind speed (m/s) in plain words for the rider card
+wind_word <- function(ms) {
+  if (is.na(ms) || ms < 4) "light wind" else if (ms < 8) "moderate wind" else "strong wind"  # < 4 / 4-8 / 8+ m/s
+}

@@ -632,7 +632,8 @@ shinyUI(
     # RIDER TAB (Phase 7E — UC2)
     # End-user view for cyclists:
     #   — Demand score badges (Yeti label-success/warning/danger) for next 3 slots
-    #   — Best-time-to-ride recommendation (lowest demand hour today)
+    #   — Best-time-to-ride recommendation (quietest dry slot in waking hours)
+    #   — Ride planner timeline (right pane, 2026-12-03)
     #   — Natural-language availability summary
     #   — Top-5 stations by live bike count (Yeti table-striped + label badges)
     #   — Live station availability map
@@ -690,7 +691,18 @@ shinyUI(
                                  tags$div(class = "map-badge", "Live Availability")
                         ),
                         leafletOutput("rider_map", height = "calc(100vh - 130px)")
-               )
+               ),
+
+               # ════════════════════════════════════════════════════════════════
+               # RIGHT — ride planner (2026-12-03): demand, temperature, rain and
+               # wind per 3-hour slot on one local-time axis; ★ = best slot
+               # ════════════════════════════════════════════════════════════════
+               tags$div(class = "dash-right",
+                        tags$div(class = "chart-card",                                    # ride planner timeline
+                                 tags$div(class = "chart-header", tags$span("Ride Planner — Next 24 h")),
+                                 plotOutput("rider_timeline", height = "520px")
+                        )
+               )  # end dash-right (Rider)
 
       )  # end dashboard-wrapper (Rider)
     ),   # end Rider tabPanel
