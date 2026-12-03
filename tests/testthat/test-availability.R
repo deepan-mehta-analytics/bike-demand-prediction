@@ -80,3 +80,26 @@ test_that("colours and legend text are exact", {
   expect_equal(availability_legend("Paris", measured, TRUE),
                "Plenty = 8+ bikes in Paris now (busy hour) \u00b7 measured 2026-12-07")  # measured wording
 })
+
+# ── city_availability_summary() ───────────────────────────────────────────────
+
+test_that("summary counts stations per class and the plenty share", {
+  th <- list(red_max = 2L, green_min_normal = 6L, green_min_busy = 8L, source = "rule")  # normal green is 6
+  stations <- data.frame(AVAILABLE_BIKES = c(0L, 1L, 2L, 3L, 5L, 6L, 9L, 12L, 20L, NA))  # 10-station fixture
+  out <- city_availability_summary(stations, th, busy = FALSE)             # normal hours
+  expect_equal(out$few, 4L)                                                # 0, 1, 2 and NA
+  expect_equal(out$some, 2L)                                               # 3 and 5
+  expect_equal(out$plenty, 4L)                                             # 6, 9, 12, 20
+  expect_equal(out$share_plenty, 0.4)                                      # 4 of 10
+  busy <- city_availability_summary(stations, th, busy = TRUE)             # busy hours raise green to 8
+  expect_equal(busy$plenty, 3L)                                            # 9, 12, 20
+  expect_equal(busy$some, 3L)                                              # 3, 5, 6
+})
+
+test_that("summary of no stations is all zeros", {
+  th <- list(red_max = 2L, green_min_normal = 6L, green_min_busy = 8L, source = "rule")  # any thresholds
+  out <- city_availability_summary(data.frame(AVAILABLE_BIKES = integer(0)), th, busy = FALSE)  # empty frame
+  expect_equal(c(out$few, out$some, out$plenty), c(0L, 0L, 0L))            # no counts
+  expect_equal(out$share_plenty, 0)                                        # no division by zero
+  expect_equal(nrow(city_availability_summary(NULL, th, busy = FALSE)), 1L)  # NULL input also gives one zero row
+})

@@ -312,159 +312,167 @@ shinyServer(function(input, output, session) {
   
   
   # ---------------------------------------------------------------------------
-  # Demand filter button toggle logic
+  # Availability filter: Few bikes / Some / Plenty (live stations, bikes now)
   # ---------------------------------------------------------------------------
-  # One level is picked at a time (NULL = nothing picked, show everything).
+  # One class is picked at a time (NULL = nothing picked, show everything).
   # Clicking the picked button again clears it. Non-picked buttons fade.
-  selected_level <- reactiveVal(NULL)                                        # "small" / "medium" / "large" or NULL
-  filter_buttons <- c(filter_low = "small", filter_medium = "medium", filter_high = "large")  # button id → level
+  selected_availability <- reactiveVal(NULL)                                 # "few" / "some" / "plenty" or NULL
+  availability_buttons <- c(avail_few = "few", avail_some = "some", avail_plenty = "plenty")  # button id → class
 
-  lapply(names(filter_buttons), function(btn) {                              # one click handler per button
+  lapply(names(availability_buttons), function(btn) {                        # one click handler per button
     observeEvent(input[[btn]], {                                             # runs when this button is clicked
-      selected_level(next_selected_level(selected_level(), filter_buttons[[btn]]))  # pick, switch or clear
-      for (other in names(filter_buttons)) {                                 # restyle all three buttons
-        faded <- !is.null(selected_level()) && filter_buttons[[other]] != selected_level()  # fade the ones not picked
+      selected_availability(next_selected_level(selected_availability(), availability_buttons[[btn]]))  # pick, switch or clear
+      for (other in names(availability_buttons)) {                           # restyle all three buttons
+        faded <- !is.null(selected_availability()) && availability_buttons[[other]] != selected_availability()  # fade the ones not picked
         toggleClass(id = other, class = "btn-faded", condition = faded)      # apply or remove the faded look
       }
     })
   })
 
-  # Forecast slots at the picked level, one row per city and 3-hour slot
-  level_slots <- reactive({
-    req(selected_level())                                                    # only when a level is picked
-    city_weather_bike_df() %>%                                               # () — reactive forecast frame
-      filter(BIKE_PREDICTION_LEVEL == selected_level())                      # keep slots at the picked level
+  # ── Measured thresholds, read once an hour (never per map redraw) ──────────
+  availability_thresholds <- reactive({
+    invalidateLater(3600000)                                                 # re-read every hour (3 600 000 ms)
+    query_availability_thresholds()                                          # zero rows on any failure → rule C everywhere
   })
 
-  # One row per city with a popup listing its slots at the picked level
-  level_city_markers <- reactive({
-    level_slots() %>%                                                        # slots at the picked level
-      group_by(CITY_ASCII, LAT, LNG) %>%                                     # one marker per city
-      summarise(POPUP = level_slots_popup(first(CITY_ASCII), selected_level(),  # popup: when + how many
-                                          FORECASTDATETIME_DT, BIKE_PREDICTION,
-                                          tz = city_timezone(first(CITY_ASCII))),  # F1: times in the city's local zone
-                .groups = "drop")
+  # Stations, thresholds and busy flag for one city (a plain function: called inside reactives)
+  availability_for_city <- function(city, all_stations, th_table, city_rows) {
+    stations <- all_stations %>% filter(CITY_ASCII == city, IS_RENTING == TRUE)  # only stations that are renting
+    row  <- th_table[th_table$city == city, , drop = FALSE]                  # this city's measured row (may be zero rows)
+    th   <- resolve_thresholds(row, stations$CAPACITY)                       # measured, else rule C from live capacities
+    busy <- identical(city_rows$CURRENT_LEVEL[city_rows$CITY_ASCII == city][1], "large")  # busy = demand level High right now
+    if (nrow(stations) > 0) stations$CLASS <- availability_class(stations$AVAILABLE_BIKES, th, busy)  # class per station
+    list(stations = stations, th = th, busy = busy)                          # everything the map and legend need
+  }
+
+  # ── Selected city: stations with their class (city view only) ──────────────
+  city_availability <- reactive({
+    req(input$city_dropdown != "All")                                        # single-city view only
+    availability_for_city(input$city_dropdown, live_stations_df(),           # () — reactive values
+                          availability_thresholds(), cities_max_bike())
   })
 
-  level_colour <- c(small = "green", medium = "yellow", large = "red")      # same colours as the map markers
-  
-  
+  # ── All view: one summary row per city ─────────────────────────────────────
+  all_city_availability <- reactive({
+    th_table <- availability_thresholds()                                    # () — hourly cached read
+    live     <- live_stations_df()                                           # () — latest stations
+    rows <- lapply(seq_len(nrow(cities_max_bike())), function(i) {           # one row per city on the map
+      city <- cities_max_bike()$CITY_ASCII[i]                                # display name
+      info <- availability_for_city(city, live, th_table, cities_max_bike()) # stations + thresholds
+      cbind(cities_max_bike()[i, c("CITY_ASCII", "LAT", "LNG")],             # position
+            city_availability_summary(info$stations, info$th, info$busy),    # few / some / plenty / share
+            stations = nrow(info$stations))                                  # stations counted
+    })
+    do.call(rbind, rows)                                                     # stack into one frame
+  })
+
+  # Legend and empty-state message under the buttons
+  output$availability_legend <- renderUI({
+    pick <- selected_availability()                                          # picked class or NULL
+    swatch <- function(label, colour) {                                      # coloured dot + word
+      tags$span(style = "margin-right:10px; white-space:nowrap;",
+                tags$span(style = paste0("display:inline-block; width:10px; height:10px; border-radius:50%; background:",
+                                         colour, "; margin-right:4px;")), label)
+    }
+    swatches <- tags$div(swatch("Few bikes", AVAILABILITY_COLOURS[["few"]]),  # colour key
+                         swatch("Some", AVAILABILITY_COLOURS[["some"]]),
+                         swatch("Plenty", AVAILABILITY_COLOURS[["plenty"]]))
+    if (input$city_dropdown == "All") {                                      # All view: share-based colours
+      text <- "Each city is coloured by the share of its stations with plenty of bikes: green 60% or more, amber 30% or more, red below."
+      return(tags$div(class = "filter-hint", swatches, text))                # explain the city colours
+    }
+    info <- city_availability()                                              # selected city's stations + thresholds
+    if (nrow(info$stations) == 0) {                                          # no live stations (e.g. Seoul)
+      return(tags$div(class = "filter-hint",
+                      paste0("No live station data for ", input$city_dropdown, " right now.")))
+    }
+    shown <- if (is.null(pick)) nrow(info$stations) else sum(info$stations$CLASS == pick)  # stations on the map
+    empty <- if (shown == 0) tags$div(style = "margin-top:3px; font-weight:600;",
+                                      paste0("No stations with ", c(few = "few bikes", some = "some bikes",
+                                                                    plenty = "plenty of bikes")[[pick]], " right now."))  # empty-state message
+    tags$div(class = "filter-hint", swatches,
+             availability_legend(input$city_dropdown, info$th, info$busy), empty)  # threshold in force + source
+  })
+
   # ===========================================================================
   # PART A — Leaflet map
   # ===========================================================================
   output$city_bike_map <- renderLeaflet({
-    
+    pick <- selected_availability()                                          # picked class or NULL
+
     if (input$city_dropdown == "All") {
-      
-      if (!is.null(selected_level())) {                          # a level is picked: where + when it happens
-        markers <- level_city_markers()                          # one row per city that has slots at that level
-        if (nrow(markers) == 0) {                                # no city reaches that level in the next 24 h
-          return(leaflet() %>% addTiles() %>% setView(lng = 20, lat = 30, zoom = 2))  # empty world map
+
+      # ── All view: one marker per city, coloured by its share of "plenty" stations ──
+      summary <- all_city_availability()                                     # () — few / some / plenty per city
+      summary$colour <- ifelse(summary$stations == 0, "#888888",             # grey: no live stations
+                        ifelse(summary$share_plenty >= 0.6, AVAILABILITY_COLOURS[["plenty"]],  # green: 60% or more
+                        ifelse(summary$share_plenty >= 0.3, AVAILABILITY_COLOURS[["some"]],    # amber: 30% or more
+                                                            AVAILABILITY_COLOURS[["few"]])))   # red: below 30%
+      class_word <- c(few = "Few bikes", some = "Some", plenty = "Plenty")   # button wording
+      summary$popup <- vapply(seq_len(nrow(summary)), function(i) {          # one popup per city
+        r <- summary[i, ]                                                    # this city's row
+        if (r$stations == 0) return(paste0("<b>", r$CITY_ASCII, "</b><br>No live station data"))  # nothing to count
+        counts <- if (is.null(pick)) {                                       # nothing picked: all three counts
+          paste0("Few bikes: ", r$few, "<br>Some: ", r$some, "<br>Plenty: ", r$plenty)
+        } else {                                                             # picked: only that class
+          paste0(class_word[[pick]], ": ", r[[pick]], " of ", r$stations, " stations")
         }
-        return(leaflet(data = markers) %>%                       # one marker per matching city
-                 addTiles() %>%
-                 addCircleMarkers(
-                   lng = ~LNG, lat = ~LAT,                       # city position
-                   radius = 11,                                  # one size: the picked level is the same for all
-                   color = level_colour[[selected_level()]],     # marker colour matches the picked button
-                   popup = ~POPUP                                # times + predicted bikes at that level
-                 ))
-      }
+        paste0("<b>", r$CITY_ASCII, "</b><br>", counts)                      # city name + counts
+      }, character(1))
 
-      filtered <- cities_max_bike()                              # nothing picked: every city, coloured by demand now
+      return(leaflet(data = summary) %>%                                     # one marker per city
+               addTiles() %>%
+               addCircleMarkers(
+                 lng = ~LNG, lat = ~LAT,                                     # city position
+                 radius = 11,                                                # one size: colour carries the message
+                 color = ~colour, fillColor = ~colour, fillOpacity = 0.8,    # share-of-plenty colour
+                 popup = ~popup                                              # counts per class
+               ))
 
-      leaflet(data = filtered) %>%
-        addTiles() %>%
-        addCircleMarkers(
-          lng = ~LNG, lat = ~LAT,
-          radius = ~case_when(                                   # marker size follows the current level
-            CURRENT_LEVEL == "small"  ~ 6,
-            CURRENT_LEVEL == "medium" ~ 10,
-            CURRENT_LEVEL == "large"  ~ 12
-          ),
-          color = ~case_when(                                    # marker colour follows the current level
-            CURRENT_LEVEL == "small"  ~ "green",
-            CURRENT_LEVEL == "medium" ~ "yellow",
-            CURRENT_LEVEL == "large"  ~ "red"
-          ),
-          popup = ~LABEL
-        )
-      
     } else {
 
       selected_city_coords <- cities_max_bike() %>% filter(CITY_ASCII == input$city_dropdown)  # () — reactive; city centre
-
-      # Filter live GBFS stations for the selected city; only show stations that are renting
-      city_stations <- live_stations_df() %>%                              # () reads current reactiveVal
-        filter(CITY_ASCII == input$city_dropdown, IS_RENTING == TRUE)   # exclude closed / out-of-service stations
+      info <- city_availability()                                            # stations + thresholds for this city
+      city_stations <- info$stations                                         # renting stations with their class
 
       if (nrow(city_stations) == 0) {
         # ── Fallback: GBFS unavailable for this city — show city-centre weather marker ──
         # This preserves the pre-Phase-7B behaviour for Seoul (no GBFS) and any failed fetch.
         selected_city <- city_weather_bike_df() %>% filter(CITY_ASCII == input$city_dropdown)  # () — reactive
-        if (!is.null(selected_level())) {                                  # a level is picked
-          selected_city <- selected_city %>% filter(BIKE_PREDICTION_LEVEL == selected_level())  # only slots at that level
-        }
-        m <- leaflet(data = selected_city) %>%                             # build the map, then add the level popup below
+        leaflet(data = selected_city) %>%                                  # build the fallback map
           addTiles() %>%
           setView(lng  = selected_city_coords$LNG[1],
                   lat  = selected_city_coords$LAT[1],
                   zoom = 12) %>%
           addMarkers(lng = ~LNG, lat = ~LAT,
                      popup          = ~DETAILED_LABEL,
-                     clusterOptions = markerClusterOptions())          # cluster weather slots at city centre
+                     clusterOptions = markerClusterOptions())              # cluster weather slots at city centre
 
       } else {
-        # ── Live station layer: one circle marker per GBFS station ──────────────
-        # Colour reflects current availability (matches Yeti green/yellow/red palette):
-        #   >= 5 bikes → #43ac6a (green  — good supply)
-        #    1–4 bikes → #e99002 (yellow — low)
-        #      0 bikes → #f04124 (red    — empty)
-        m <- leaflet(data = city_stations) %>%                             # build the map, then add the level popup below
+        # ── Live station layer: one circle marker per GBFS station, coloured by class ──
+        if (!is.null(pick)) city_stations <- city_stations[city_stations$CLASS == pick, , drop = FALSE]  # keep only the picked class
+        city_stations$colour <- unname(AVAILABILITY_COLOURS[city_stations$CLASS])  # hex colour per station
+        leaflet(data = city_stations) %>%                                  # build the station map
           addTiles() %>%
           setView(lng  = selected_city_coords$LNG[1],
                   lat  = selected_city_coords$LAT[1],
-                  zoom = 14) %>%                                        # zoom 14 shows individual station dots
+                  zoom = 14) %>%                                           # zoom 14 shows individual station dots
           addCircleMarkers(
             lng    = ~LNG,
             lat    = ~LAT,
-            radius = 7,                                                 # fixed radius — size shows location, not demand
-            color  = ~ifelse(AVAILABLE_BIKES >= 5, "#43ac6a",          # green: well stocked
-                      ifelse(AVAILABLE_BIKES >= 1, "#e99002",          # yellow: low stock
-                                                   "#f04124")),        # red: empty
-            fillColor = ~ifelse(AVAILABLE_BIKES >= 5, "#43ac6a",
-                         ifelse(AVAILABLE_BIKES >= 1, "#e99002",
-                                                      "#f04124")),
-            fillOpacity = 0.85,                                        # slightly transparent fill
-            weight      = 1,                                           # thin border
-            popup = ~paste0(                                           # HTML popup — Yeti colour scheme
+            radius = 7,                                                    # fixed radius — size shows location, not demand
+            color  = ~colour,                                              # border matches the class
+            fillColor = ~colour,                                           # fill matches the class
+            fillOpacity = 0.85,                                            # slightly transparent fill
+            weight      = 1,                                               # thin border
+            popup = ~paste0(                                               # HTML popup — Yeti colour scheme
               "<b style='font-size:13px;'>", STATION_NAME, "</b><br>",
-              "<b style='color:", ifelse(AVAILABLE_BIKES >= 5, "#43ac6a",
-                                  ifelse(AVAILABLE_BIKES >= 1, "#e99002", "#f04124")), ";'>",
-              AVAILABLE_BIKES, " bikes available</b><br>",
+              "<b style='color:", colour, ";'>",
+              ifelse(is.na(AVAILABLE_BIKES), "Bikes unknown", paste0(AVAILABLE_BIKES, " bikes available")), "</b><br>",
               "<span style='color:#666;'>", AVAILABLE_DOCKS, " docks free &nbsp;|&nbsp; Capacity: ", CAPACITY, "</span>"
             )
           )
       }
-
-      # ── Picked demand level: open popup at the city centre listing when it happens ──
-      if (!is.null(selected_level())) {                                    # only when a level is picked
-        slots <- city_weather_bike_df() %>%                                # () — reactive forecast frame
-          filter(CITY_ASCII == input$city_dropdown,                        # this city only
-                 BIKE_PREDICTION_LEVEL == selected_level())                # slots at the picked level
-        level_word <- c(small = "Low", medium = "Medium", large = "High")[[selected_level()]]  # plain word for the empty case
-        popup_html <- if (nrow(slots) > 0) {                               # the city reaches that level
-          level_slots_popup(input$city_dropdown, selected_level(),         # list its times + predicted bikes
-                            slots$FORECASTDATETIME_DT, slots$BIKE_PREDICTION,
-                            tz = city_timezone(input$city_dropdown))         # F1: local times
-        } else {                                                           # it never does in the next 24 h
-          paste0("<b>", input$city_dropdown, "</b><br>No ", level_word, "-demand slots in the next 24 h")  # say so
-        }
-        m <- m %>% addPopups(lng = selected_city_coords$LNG[1],            # open popup at the city centre
-                             lat = selected_city_coords$LAT[1],
-                             popup = popup_html)
-      }
-      m                                                                    # return the finished map
     }
   })
   
@@ -643,19 +651,16 @@ shinyServer(function(input, output, session) {
       )
   }
   
-  build_bike_chart <- function(df, fmt_start, fmt_end, picked = NULL) {  # picked = level chosen with the demand buttons (or NULL)
+  build_bike_chart <- function(df, fmt_start, fmt_end) {
     city  <- unique(df$CITY_ASCII)[1]                           # city name for chart title
     bands <- level_bands(df$BIKE_PREDICTION)                    # Low / Medium / High cut-offs (item 4)
     band_fill <- c(small = "#43ac6a", medium = "#e99002", large = "#f04124")  # same colours as the map
-    hits  <- if (is.null(picked)) df[0, ] else df[df$BIKE_PREDICTION_LEVEL == picked, ]  # slots at the picked level
     ggplot(df, aes(x = LOCAL_DT, y = BIKE_PREDICTION)) +        # F1: x in the city's local time
       geom_rect(data = bands, aes(ymin = ymin, ymax = ymax, fill = level),  # background level bands
                 xmin = -Inf, xmax = Inf, inherit.aes = FALSE, alpha = 0.10, show.legend = FALSE) +
       scale_fill_manual(values = band_fill) +
       geom_line(color = "#43ac6a", linewidth = 0.9) +
       geom_point(color = "#2d7a4a", size = 2.5) +
-      geom_point(data = hits, shape = 21, size = 5, stroke = 1.4,     # picked-level slots: large outlined ring
-                 colour = "#004e7c", fill = NA) +
       geom_text(aes(label = scales::comma(round(BIKE_PREDICTION))),
                 vjust = -0.9, size = 3, color = "#333") +
       labs(
@@ -668,7 +673,7 @@ shinyServer(function(input, output, session) {
         ),
         x        = local_axis_title(df),                          # F1: city-local time axis
         y        = "Predicted Bikes",
-        caption  = "Bands: Low / Medium / High for this city\nRinged: the level picked with the demand buttons"
+        caption  = "Bands: Low / Medium / High for this city"
       ) +
       scale_x_datetime(date_labels = "%H:%M", breaks = df$LOCAL_DT,          # one tick per forecast slot
                        timezone = city_timezone(city)) +
@@ -727,8 +732,7 @@ shinyServer(function(input, output, session) {
   bike_chart_obj <- reactive({                                       # bike demand forecast; invalidates on city/timer change
     req(input$city_dropdown != "All")
     w <- forecast_window()                                           # read current window strings
-    build_bike_chart(selected_city_data(), w$fmt_start, w$fmt_end,  # pass fmt args explicitly
-                     picked = selected_level())                      # item 4: ring the slots at the picked level
+    build_bike_chart(selected_city_data(), w$fmt_start, w$fmt_end)  # pass fmt args explicitly
   })
 
   humidity_chart_obj <- reactive({                                   # "What drives demand" chart (item 5a; output name kept)

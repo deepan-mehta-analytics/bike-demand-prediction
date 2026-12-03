@@ -308,15 +308,16 @@ shinyUI(
                                  )
                         ),
                         
-                        # Demand filter — real Yeti Bootstrap buttons
+                        # Availability filter — real Yeti Bootstrap buttons
                         tags$div(class = "dash-card",
-                                 tags$h5("Filter by Demand"),
+                                 tags$h5("Find a Bike"),
                                  tags$div(class = "filter-btn-row",
-                                          actionButton("filter_low",    "Low",    class = "btn btn-success"),
-                                          actionButton("filter_medium", "Medium", class = "btn btn-warning"),
-                                          actionButton("filter_high",   "High",   class = "btn btn-danger")
+                                          actionButton("avail_few",    "Few bikes", class = "btn btn-danger"),
+                                          actionButton("avail_some",   "Some",      class = "btn btn-warning"),
+                                          actionButton("avail_plenty", "Plenty",    class = "btn btn-success")
                                  ),
-                                 tags$p(class = "filter-hint", "Pick a level to see where and when demand is Low / Medium / High over the next 24 h. Click it again to show everything.")  # what the buttons do
+                                 tags$p(class = "filter-hint", "Pick one to show only stations with that many bikes. Click it again to show all."),  # what the buttons do
+                                 uiOutput("availability_legend")  # threshold in force + empty-state message
                         ),
 
                         # Feed Health panel — rendered server-side via output$feed_health_panel
@@ -366,7 +367,7 @@ shinyUI(
                                  tags$h5("How to Use"),
                                  tags$div(class = "tip-row",
                                           tags$div(class = "tip-icon", "1"),
-                                          tags$span("Toggle the coloured demand buttons to filter cities on the map.")
+                                          tags$span("Pick Few bikes, Some or Plenty to see bike availability on the map.")
                                  ),
                                  tags$div(class = "tip-row",
                                           tags$div(class = "tip-icon", "2"),

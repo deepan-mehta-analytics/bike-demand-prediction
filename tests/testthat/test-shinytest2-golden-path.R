@@ -113,3 +113,34 @@ test_that("city_bike_map leaflet output renders from demo data", {
     info = "city_bike_map container was empty — Leaflet may not have rendered from demo data"
   )
 })
+
+
+# ── Test 5: Availability buttons filter the station markers ───────────────────
+# In a city with live stations, picking "Plenty" must show no more station dots
+# than before, and clicking it again must restore every dot. Station dots are
+# Leaflet circle markers (SVG paths); the count is read from the live DOM.
+# If the live station feed is unreachable (count 0) there is nothing to filter,
+# so the test skips instead of failing on a network problem.
+
+test_that("avail_plenty filters station markers and a second click restores them", {
+  app <- make_app()                                                     # fresh app instance
+  on.exit(app$stop(), add = TRUE)
+
+  app$wait_for_idle(timeout = 20000L)                                   # initial settle
+  app$set_inputs(city_dropdown = "London")                              # London has a live station feed
+  app$wait_for_idle(timeout = 20000L)                                   # map redraws for London
+
+  count_js <- "document.querySelectorAll('#city_bike_map path.leaflet-interactive').length"  # station dots in the DOM
+  all_dots <- app$get_js(count_js)                                      # dots with nothing picked
+  skip_if(all_dots == 0L, "No live London stations reachable — nothing to filter")  # feed down → skip
+
+  app$click("avail_plenty")                                             # pick "Plenty"
+  app$wait_for_idle(timeout = 20000L)                                   # map redraws with the filter
+  plenty_dots <- app$get_js(count_js)                                   # dots with Plenty picked
+  expect_lte(plenty_dots, all_dots)                                     # never more than the unfiltered map
+  expect_lt(plenty_dots, all_dots)                                      # a real city has stations that are not "plenty"
+
+  app$click("avail_plenty")                                             # click again to clear the pick
+  app$wait_for_idle(timeout = 20000L)                                   # map redraws unfiltered
+  expect_equal(app$get_js(count_js), all_dots)                          # every dot is back
+})

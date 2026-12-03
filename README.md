@@ -621,7 +621,7 @@ CHROMOTE_CHROME=/usr/bin/chromium-browser Rscript tests/testthat.R
 | `test-download-handler.R` | 6 | 10 | ✅ Shipped | `build_csv_filename()`, `build_csv_header_block()` — C6 CSV metadata |
 | `test-gbfs-client.R` | 16 | 38 | ✅ Shipped | `%\|\|%`, `EMPTY_STATIONS_SCHEMA`, parsers, `get_city_live_stations` (HTTP-mocked via `mockery`) |
 | `test-bigquery-client.R` | 4 | 4 | ✅ Shipped | `BQ_CITY_SLUG_TO_NAME` / `BQ_CITY_NAME_TO_SLUG` lookup tables |
-| `test-demand-filter.R` | 9 | 13 | ✅ Shipped (2026-11-27) | `current_slot_level()`, `next_selected_level()`, `level_slots_popup()` |
+| `test-demand-filter.R` | 9 | 13 | ✅ Shipped (2026-11-27) | `current_slot_level()`, `next_selected_level()` |
 | `test-local-time-rain.R` | 8 | 18 | ✅ Shipped (v1.8.0) | `CITY_TIMEZONES`, local hour/date/season incl. summer time, `rain_from_slot()`, demo data in local time with rain |
 | `test-compare-metrics.R` | 6 | 9 | ✅ Shipped (v1.8.0) | `pct_of_peak()`, `feature_label()`, `city_feature_key()`, `top_features()`, shipped importance table covers six cities |
 | `test-operator-moves.R` | 9 | 20 | ✅ Shipped (v1.8.0) | `target_fill()`, `haversine_km()`, `suggest_moves()` (each source used once, partial moves) |

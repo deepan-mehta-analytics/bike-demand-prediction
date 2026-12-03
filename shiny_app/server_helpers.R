@@ -229,29 +229,15 @@ suggest_moves <- function(stations, target = 0.5, n = 5, radius_km = 2) {   # ra
   list(moves = moves, sources = utils::head(sources, n))                   # top-n of each
 }
 
-# ── Demand selector: which level is picked after a button click ───────────────
-# One level at a time: clicking a level picks it, clicking the picked level
-# again clears the choice (NULL = show everything).
-# Input:  current — the picked level or NULL; clicked — "small" / "medium" / "large"
-# Output: the new picked level, or NULL
+# ── Live Map selector: which button is picked after a click ───────────────────
+# One choice at a time: clicking a button picks it, clicking the picked button
+# again clears the choice (NULL = show everything). Used by the availability
+# buttons ("few" / "some" / "plenty").
+# Input:  current — the picked value or NULL; clicked — the clicked button's value
+# Output: the new picked value, or NULL
 next_selected_level <- function(current, clicked) {
   if (!is.null(current) && identical(current, clicked)) return(NULL)       # same button twice → clear
   clicked                                                                  # otherwise pick the clicked level
-}
-
-# ── Demand selector: popup listing when a city is at the picked level ─────────
-# Input:  city — display name; level — "small" / "medium" / "large"
-#         times — POSIXct forecast slots at that level; predictions — matching bikes/hr
-# Output: HTML string: heading plus one line per slot, earliest first
-level_slots_popup <- function(city, level, times, predictions, tz = "UTC") {  # tz = city zone so times read as local (F1)
-  level_word <- c(small = "Low", medium = "Medium", large = "High")[[level]]  # internal level → plain word
-  order_idx  <- order(times)                                               # sort slots by time
-  lines <- sprintf("%s &nbsp; ~%s bikes/hr",                               # one line per slot
-                   format(times[order_idx], "%a %H:%M %Z", tz = tz),       # e.g. "Fri 03:00 KST" in the city's local time
-                   trimws(format(round(predictions[order_idx]), big.mark = ",")))  # rounded, thousands separator, no padding
-  paste0("<b>", city, "</b><br>",                                          # city name in bold
-         "<span style='color:#666;'>", level_word, " demand — next 24 h</span><br>",  # what the list shows
-         paste(lines, collapse = "<br>"))                                  # the slot lines
 }
 
 # ── Rider: best time to ride in the next 24 h (2026-12-03) ────────────────────
@@ -380,4 +366,19 @@ availability_legend <- function(city, th, busy) {
   origin <- if (identical(th$source, "measured"))                          # where the numbers came from
     paste("measured", format(th$measured_on, "%Y-%m-%d")) else "rule"      # measured date or plain rule
   paste0("Plenty = ", green_min, "+ bikes in ", city, " ", when, " \u00b7 ", origin)  # assemble the line
+}
+
+# Counts of stations per class for one city, plus the share that has plenty
+# Input:  stations — data frame with AVAILABLE_BIKES (NULL or zero rows allowed)
+#         th — thresholds list; busy — TRUE when the city's demand is High now
+# Output: one-row data frame: few, some, plenty (integers), share_plenty (0 to 1)
+city_availability_summary <- function(stations, th, busy) {
+  bikes <- if (is.null(stations)) integer(0) else stations$AVAILABLE_BIKES  # bikes per station
+  classes <- availability_class(bikes, th, busy)                           # few / some / plenty for each
+  total <- length(classes)                                                 # stations counted
+  data.frame(few = sum(classes == "few"),                                  # stations with few bikes
+             some = sum(classes == "some"),                                # stations with some bikes
+             plenty = sum(classes == "plenty"),                            # stations with plenty of bikes
+             share_plenty = if (total == 0) 0 else sum(classes == "plenty") / total,  # 0 when no stations
+             stringsAsFactors = FALSE)
 }
