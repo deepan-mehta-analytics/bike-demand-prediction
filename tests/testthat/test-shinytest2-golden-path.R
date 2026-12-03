@@ -144,3 +144,42 @@ test_that("avail_plenty filters station markers and a second click restores them
   app$wait_for_idle(timeout = 20000L)                                   # map redraws unfiltered
   expect_equal(app$get_js(count_js), all_dots)                          # every dot is back
 })
+
+
+# ── Test 6: Operator "Runs out soon" shows only running-out stations ──────────
+# Opens the Operator tab (London has a live feed), counts the station dots, picks
+# "Runs out soon" and expects fewer dots (most stations are not running out);
+# a second click restores every dot. Dots are SVG paths in the live DOM; the
+# count is polled until it changes, because the map redraws after the click.
+# NOT run locally by the author (no model.csv / browser there): CI runs it.
+# Skips when the live feed is unreachable (no dots to filter).
+
+test_that("need_runs_out filters the operator map and a second click restores it", {
+  app <- make_app()                                                     # fresh app instance
+  on.exit(app$stop(), add = TRUE)
+
+  app$wait_for_idle(timeout = 20000L)                                   # initial settle
+  app$run_js("Array.from(document.querySelectorAll('.navbar-nav a')).find(function(a) { return a.textContent.indexOf('Operator') >= 0; }).click();")  # open the Operator tab
+  app$set_inputs(operator_city = "London")                              # London has a live station feed
+  app$wait_for_idle(timeout = 20000L)                                   # operator map renders
+
+  count_js <- "document.querySelectorAll('#operator_map path.leaflet-interactive').length"  # station dots in the DOM
+  wait_for_count_change <- function(before) {                           # poll until the dot count differs (bounded)
+    for (i in 1:20) {                                                   # up to about 10 s
+      Sys.sleep(0.5)                                                    # half a second between reads
+      now <- app$get_js(count_js)                                       # current dot count
+      if (now != before) return(now)                                    # redraw finished
+    }
+    app$get_js(count_js)                                                # unchanged after the wait
+  }
+
+  all_dots <- app$get_js(count_js)                                      # dots with nothing picked
+  skip_if(all_dots == 0L, "No live London stations reachable — nothing to filter")  # feed down → skip
+
+  app$click("need_runs_out")                                            # pick "Runs out soon"
+  runs_out_dots <- wait_for_count_change(all_dots)                      # dots after the filter redraw
+  expect_lt(runs_out_dots, all_dots)                                    # only running-out stations remain
+
+  app$click("need_runs_out")                                            # click again to clear the pick
+  expect_equal(wait_for_count_change(runs_out_dots), all_dots)          # every dot is back
+})

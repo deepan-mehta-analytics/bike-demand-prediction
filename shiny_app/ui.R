@@ -174,6 +174,7 @@ shinyUI(
         .dot-green  { background:#43ac6a; }
         .dot-yellow { background:#e99002; }
         .dot-red    { background:#f04124; }
+        .dot-blue   { background:#008cba; }
 
         /* ── Tips ── */
         .tip-row  { display:flex; align-items:flex-start; gap:9px; margin-bottom:9px; font-size:12px; color:#555; line-height:1.4; }
@@ -569,25 +570,22 @@ shinyUI(
                                  )
                         ),
 
-                        # Rebalancing colour legend
+                        # Coming-demand filter — one pick at a time, click again to clear
+                        tags$div(class = "dash-card",
+                                 tags$h5("Rebalancing Need"),
+                                 tags$div(class = "filter-btn-row",
+                                          actionButton("need_runs_out", "Runs out soon", class = "btn btn-danger"),
+                                          actionButton("need_ok",       "OK",            class = "btn btn-success"),
+                                          actionButton("need_fills_up", "Fills up soon", class = "btn btn-info")
+                                 ),
+                                 tags$p(class = "filter-hint", "Pick one to show only those stations. Click it again to show all."),  # what the buttons do
+                                 uiOutput("operator_need_note")  # empty-state message
+                        ),
+
+                        # Rebalancing colour legend (red limit depends on the city, so it is rendered server-side)
                         tags$div(class = "dash-card",
                                  tags$h5("Rebalancing Key"),
-                                 tags$div(class = "legend-row",
-                                          tags$div(class = "legend-dot dot-red"),
-                                          tags$div(tags$strong("Restock"), " — fill rate < 20%")
-                                 ),
-                                 tags$div(class = "legend-row",
-                                          tags$div(class = "legend-dot dot-yellow"),
-                                          tags$div(tags$strong("Monitor"), " — fill rate 20–60%")
-                                 ),
-                                 tags$div(class = "legend-row",
-                                          tags$div(class = "legend-dot dot-green"),
-                                          tags$div(tags$strong("Source"), " — fill rate > 60%")
-                                 ),
-                                 tags$p(
-                                   style = "font-size:11px; color:#333; margin:8px 0 0; font-style:italic;",
-                                   "Circle size reflects station capacity."
-                                 )
+                                 uiOutput("operator_key")
                         )
 
                ),  # end dash-left (Operator)
@@ -612,6 +610,10 @@ shinyUI(
                         tags$div(class = "chart-card",                                    # next 24 h at a glance
                                  tags$div(class = "chart-header", tags$span("Next 24 h at a Glance")),
                                  uiOutput("operator_glance")
+                        ),
+                        tags$div(class = "chart-card",                                    # spare bikes vs stations running out + method
+                                 tags$div(class = "chart-header", tags$span("Coming Demand (30 min)")),
+                                 uiOutput("operator_inventory")
                         ),
                         tags$div(class = "chart-card",                                    # demand by slot, % of peak
                                  tags$div(class = "chart-header", tags$span("Demand by 3-Hour Slot")),

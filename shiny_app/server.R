@@ -906,8 +906,47 @@ shinyServer(function(input, output, session) {
     list(level = nxt, target = target_fill(nxt))                            # e.g. list("large", 0.6)
   })
 
+  # ── Coming demand: what happens at each station in the next 30 minutes ─────
+  selected_need <- reactiveVal(NULL)                                        # "runs_out" / "ok" / "fills_up" or NULL (show all)
+  need_buttons <- c(need_runs_out = "runs_out", need_ok = "ok", need_fills_up = "fills_up")  # button id → class
+
+  lapply(names(need_buttons), function(btn) {                               # one click handler per button
+    observeEvent(input[[btn]], {                                            # runs when this button is clicked
+      selected_need(next_selected_level(selected_need(), need_buttons[[btn]]))  # pick, switch or clear
+      for (other in names(need_buttons)) {                                  # restyle all three buttons
+        faded <- !is.null(selected_need()) && need_buttons[[other]] != selected_need()  # fade the ones not picked
+        toggleClass(id = other, class = "btn-faded", condition = faded)     # apply or remove the faded look
+      }
+    })
+  })
+
+  # ── Station drain rates: one BigQuery read per city per hour (never per redraw) ──
+  operator_drain <- reactive({
+    query_station_drain_rates(input$operator_city)                          # zero rows on any failure or for Paris / Seoul
+  }) %>% bindCache({
+    invalidateLater(3600000)                                                # re-evaluate the cache key every hour
+    list(input$operator_city, format(Sys.time(), "%Y-%m-%d %H", tz = "UTC"))  # same city + same hour → cached result
+  })
+
+  # ── Thresholds in force for the operator's city (shares the hourly thresholds read) ──
+  operator_thresholds <- reactive({
+    th_table <- availability_thresholds()                                   # () — hourly cached read, shared with the Live Map
+    row <- th_table[th_table$city == input$operator_city, , drop = FALSE]   # this city's measured row (may be zero rows)
+    resolve_thresholds(row, operator_stations()$CAPACITY)                   # measured, else rule C from live capacities
+  })
+
+  # ── Every live station with its coming-demand class ──
+  operator_classified <- reactive({
+    level <- as.character(operator_target()$level)                          # next slot's level (NA when unknown)
+    operator_classes(operator_stations(), operator_drain(), operator_thresholds(),
+                     now_utc = Sys.time(), city = input$operator_city,      # local hour is taken from the city's zone
+                     next_high = identical(level, "large"),                 # High next slot widens running-out for forecast stations
+                     next_level = level)                                    # same 40/50/60 target as the glance line
+  })
+
   operator_plan <- reactive({                                               # top-5 moves + top-5 sources
-    suggest_moves(operator_stations(), target = operator_target()$target, n = 5)
+    suggest_moves(operator_stations(), target = operator_target()$target, n = 5,
+                  classified = operator_classified())                       # coming-demand mode
   })
 
   output$operator_glance <- renderUI({
@@ -976,8 +1015,43 @@ shinyServer(function(input, output, session) {
       )
     })
     tagList(tags$p(style = "font-size:11px; color:#333;",
-                   paste0("Target ", round(100 * operator_target()$target), "% full; ranked by bikes needed.")),
+                   paste0("Target ", round(100 * operator_target()$target), "% full; stations running out soon first.")),
             items)
+  })
+
+  # Inventory line + method note for the right pane
+  output$operator_inventory <- renderUI({
+    classified <- operator_classified()                                     # every live station with its class
+    if (nrow(classified) == 0) return(tags$p(style = "font-size:12px;", "No live station data for this city right now."))  # empty state
+    tags$div(style = "font-size:12px; line-height:1.6;",
+             tags$div(tags$b(inventory_line(classified))),                  # how many running-out stations the spare bikes cover
+             tags$div(style = "color:#333;", method_note(classified, input$operator_city)),  # history vs forecast
+             tags$div(style = "color:#333;", "Looks 30 minutes ahead."))    # horizon reminder
+  })
+
+  # Rebalancing key: red limit changes by city, so it is rendered here
+  output$operator_key <- renderUI({
+    th <- operator_thresholds()                                             # thresholds in force
+    row <- function(dot, head, tail) {                                      # one legend row
+      tags$div(class = "legend-row", tags$div(class = paste("legend-dot", dot)), tags$div(tags$strong(head), tail))
+    }
+    tagList(
+      row("dot-red", "Runs out soon", paste0(" — expected ≤ ", th$red_max, " bikes in 30 min")),  # red limit
+      row("dot-green", "OK", ""),                                           # neither
+      row("dot-blue", "Fills up soon", " — ≤ 2 free docks in 30 min"),  # fixed dock limit
+      tags$p(style = "font-size:11px; color:#333; margin:8px 0 0; font-style:italic;",
+             "Assumes a van can reach any station in 30 minutes. Circle size reflects station capacity.")
+    )
+  })
+
+  # Empty-state message under the buttons
+  output$operator_need_note <- renderUI({
+    pick <- selected_need()                                                 # picked class or NULL
+    classified <- operator_classified()                                     # classified stations
+    if (is.null(pick) || nrow(classified) == 0) return(NULL)                # nothing to explain
+    if (sum(classified$NEED == pick) > 0) return(NULL)                      # something to show
+    words <- c(runs_out = "running out soon", ok = "OK", fills_up = "filling up soon")  # plain wording
+    tags$p(class = "filter-hint", style = "font-weight:600;", paste0("No stations ", words[[pick]], " right now."))
   })
 
   output$operator_sources <- renderUI({
@@ -1192,40 +1266,38 @@ shinyServer(function(input, output, session) {
       )
     }
 
-    # Compute fill rate and rebalancing recommendation per station
-    stations <- stations %>%
-      mutate(
-        fill_rate    = AVAILABLE_BIKES / pmax(CAPACITY, 1L),              # proportion full; pmax avoids division by zero
-        fill_pct     = as.integer(round(fill_rate * 100)),                # integer % for popup display
-        marker_color = case_when(                                         # urgency colour
-          fill_rate < 0.20 ~ "#f04124",                                   # red: < 20% — needs restocking
-          fill_rate < 0.60 ~ "#e99002",                                   # amber: 20–60% — monitor
-          TRUE             ~ "#43ac6a"                                    # green: 60%+ — adequate or source
-        ),
-        marker_radius = as.integer(pmax(6L, pmin(20L, CAPACITY %/% 8L))),# scale 6–20px by station capacity
-        action = case_when(                                               # operator-facing recommendation text
-          fill_rate < 0.20 ~ "RESTOCK — send bikes here",
-          fill_rate > 0.80 ~ "SOURCE — bikes can be collected",
-          TRUE             ~ "BALANCED — no action needed"
-        )
-      )
+    # ── Colour and popup per station from its coming-demand class ──
+    stations <- operator_classified()                                      # live stations + NEED, EXPECTED_BIKES, METHOD
+    pick <- selected_need()                                                # picked class or NULL
+    if (!is.null(pick)) stations <- stations[stations$NEED == pick, , drop = FALSE]  # keep only the picked class
+    need_words <- c(runs_out = "RUNS OUT SOON — send bikes here",     # operator-facing wording per class
+                    ok = "OK — no action needed",
+                    fills_up = "FILLS UP SOON — bikes can be collected")
+    stations$marker_color <- unname(NEED_COLOURS[stations$NEED])           # hex colour per station
+    stations$marker_radius <- ifelse(is.na(stations$CAPACITY), 6L,         # unknown capacity → smallest circle
+                                     as.integer(pmax(6L, pmin(20L, stations$CAPACITY %/% 8L))))  # scale 6–20px by station capacity
+    bikes_text <- ifelse(is.na(stations$AVAILABLE_BIKES), "Bikes unknown (no van sent)",  # NA bikes are never a destination
+                         paste0(stations$AVAILABLE_BIKES, " / ", stations$CAPACITY, " bikes now"))
+    stations$popup <- paste0(                                              # HTML popup with coming-demand context
+      "<b style='font-size:13px;'>", stations$STATION_NAME, "</b><br>",
+      "<b style='color:", stations$marker_color, ";'>", unname(need_words[stations$NEED]), "</b><br>",
+      bikes_text, "<br>",
+      ifelse(is.na(stations$AVAILABLE_BIKES), "",                          # no expectation without a count
+             paste0("Expected in 30 min: <b>", round(stations$EXPECTED_BIKES), "</b> bikes (",
+                    ifelse(stations$METHOD == "history", "station history", "city forecast"), ")<br>")),
+      "<span style='color:#666;'>", stations$AVAILABLE_DOCKS, " dock spaces free</span>"
+    )
 
     base_map %>%
       addCircleMarkers(                                                    # one circle per station
         data        = stations,
         lng         = ~LNG, lat = ~LAT,
         radius      = ~marker_radius,                                     # bigger = higher capacity station
-        color       = ~marker_color,                                      # border matches fill-rate urgency
+        color       = ~marker_color,                                      # border matches the class
         fillColor   = ~marker_color,
         fillOpacity = 0.75,
         weight      = 1.5,
-        popup = ~paste0(                                                   # HTML popup with rebalancing context
-          "<b style='font-size:13px;'>", STATION_NAME, "</b><br>",
-          "<b style='color:", marker_color, ";'>", action, "</b><br>",
-          "Fill rate: <b>", fill_pct, "%</b>",
-          " (", AVAILABLE_BIKES, " / ", CAPACITY, " bikes)<br>",
-          "<span style='color:#666;'>", AVAILABLE_DOCKS, " dock spaces free</span>"
-        )
+        popup       = ~popup                                              # prepared above
       )
   })
 
