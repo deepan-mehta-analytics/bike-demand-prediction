@@ -114,7 +114,37 @@ test_that("query_station_drain_rates: filters by city slug in SQL and types the 
   mockery::stub(query_station_drain_rates, "bigrquery::bq_table_download", raw)  # fake rows
   out <- query_station_drain_rates("Washington DC")                      # call the reader
   expect_match(seen_sql, "city = 'dc'", fixed = TRUE)                    # filtered by slug in SQL
-  expect_equal(out$STATION_ID, c("ABC", "DEF"))                          # upper-cased station key
+  expect_equal(out$STATION_ID, c("abc", "def"))                          # ids kept exactly as stored
   expect_type(out$local_hour, "integer")                                 # hour is integer
   expect_type(out$net_change_per_30min, "double")                        # rate is double
+})
+
+test_that("query_station_drain_rates: ids join against live-style lowercase and mixed-case ids", {
+  raw <- data.frame(station_id = c("abc-1", "BikePoints_12", "Mixed7"),  # ids as the Python job stores them
+                    local_hour = c(8, 9, 10), net_change_per_30min = c(-1, 0.5, 2),  # fake rates
+                    stringsAsFactors = FALSE)                            # keep text as text
+  mockery::stub(query_station_drain_rates, "bq_auth_safe", TRUE)         # authentication succeeds
+  mockery::stub(query_station_drain_rates, "bigrquery::bq_project_query", "job")  # fake query handle
+  mockery::stub(query_station_drain_rates, "bigrquery::bq_table_download", raw)   # fake rows
+  out  <- query_station_drain_rates("New York")                          # call the reader
+  live <- data.frame(STATION_ID = c("Mixed7", "abc-1", "BikePoints_12"), bikes = 1:3,  # live-style frame
+                     stringsAsFactors = FALSE)                           # keep text as text
+  joined <- merge(live, out, by = "STATION_ID")                          # join the way later tasks will
+  expect_equal(nrow(joined), 3)                                          # every station matches
+})
+
+test_that("query_station_drain_rates: Paris returns a silent typed empty frame without BigQuery", {
+  auth_mock  <- mockery::mock(TRUE)                                      # would record any auth call
+  query_mock <- mockery::mock("job")                                     # would record any query call
+  mockery::stub(query_station_drain_rates, "bq_auth_safe", auth_mock)    # watch authentication
+  mockery::stub(query_station_drain_rates, "bigrquery::bq_project_query", query_mock)  # watch querying
+  expect_no_warning(out <- query_station_drain_rates("Paris"))           # expected case must not warn
+  expect_equal(nrow(out), 0)                                             # no rows
+  expect_equal(names(out), drain_columns)                                # right columns
+  mockery::expect_called(auth_mock, 0)                                   # auth never called
+  mockery::expect_called(query_mock, 0)                                  # BigQuery never called
+})
+
+test_that("query_station_drain_rates: a truly unknown city still warns", {
+  expect_warning(query_station_drain_rates("Atlantis"), "Unknown city")  # unknown names still warn
 })

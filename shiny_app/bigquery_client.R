@@ -183,6 +183,8 @@ BQ_DRAIN_TABLE <- paste0(                     # fully qualified drain-rate table
   "`", BQ_PROJECT_ID, ".bike_demand.station_drain_rates`"
 )
 
+BQ_NO_DRAIN_CITIES <- c("Paris", "Seoul")      # known cities with no live feed, so no drain rates
+
 # Zero-row thresholds frame with the documented columns and types.
 empty_thresholds_frame <- function() {
   data.frame(
@@ -202,7 +204,7 @@ empty_thresholds_frame <- function() {
 # Zero-row drain-rate frame with the documented columns and types.
 empty_drain_frame <- function() {
   data.frame(
-    STATION_ID           = character(),      # upper-case station key, matches the live frames
+    STATION_ID           = character(),      # station id as stored; column name matches the live frames
     local_hour           = integer(),        # hour of day in the city's local time
     net_change_per_30min = double(),         # typical bike change over 30 minutes
     stringsAsFactors = FALSE                 # keep text as text
@@ -239,9 +241,13 @@ query_availability_thresholds <- function() {
   })
 }
 
+# Ids are kept exactly as stored so joins on STATION_ID match the live frames.
 # Returns STATION_ID | local_hour | net_change_per_30min for one city; zero rows on failure.
 # Filters by city in SQL: the table holds about 150k rows, up to 60k for one city.
 query_station_drain_rates <- function(city_name) {
+  if (length(city_name) == 1 && city_name %in% BQ_NO_DRAIN_CITIES) {  # known city without live feed
+    return(empty_drain_frame())                           # expected case: silent empty frame, no BigQuery call
+  }
   city_slug <- unname(BQ_CITY_NAME_TO_SLUG[city_name])    # display name → slug
   if (length(city_slug) != 1 || is.na(city_slug)) {       # city has no live feed / drain rates
     warning("[BigQuery] Unknown city for drain-rate query: ", city_name)
@@ -258,7 +264,7 @@ query_station_drain_rates <- function(city_name) {
     df     <- as.data.frame(bigrquery::bq_table_download(result, quiet = TRUE))  # rows into R
     if (nrow(df) == 0) return(empty_drain_frame())                  # no rates for this city
     data.frame(
-      STATION_ID           = toupper(as.character(df$station_id)),  # upper-case key like the live frames
+      STATION_ID           = as.character(df$station_id),           # column named like the live frames; values exactly as stored
       local_hour           = as.integer(df$local_hour),             # integer hour
       net_change_per_30min = as.numeric(df$net_change_per_30min),   # double rate
       stringsAsFactors = FALSE                                      # keep text as text
