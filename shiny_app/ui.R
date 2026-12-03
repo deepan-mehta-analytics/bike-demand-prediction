@@ -711,6 +711,7 @@ shinyUI(
     # ══════════════════════════════════════════════════════════════════════════
     # GCP STREAM TAB (Phase 7F)
     # Live station availability from BigQuery (written by Cloud Run GBFS poller):
+    #   — Right pane (2026-12-03): feed health LIVE/DELAYED/STOPPED + pipeline explainer
     #   — Queries bike-demand-ml-system.bike_demand.station_snapshots
     #   — Time-series chart: avg bikes / station per 5-min window (last 2 hrs)
     #   — Shaded ribbon: min-to-max range across stations in each window
@@ -776,8 +777,8 @@ shinyUI(
                                  tags$div(class = "tip-row",
                                           tags$div(class = "tip-icon", "1"),
                                           tags$span(
-                                            "Data flows: GBFS → Pub/Sub → Dataflow → BigQuery",
-                                            " every 5 minutes."
+                                            "Data flows every 5 minutes: GBFS feeds → Cloud Run poller → BigQuery",
+                                            " (see How This Data Gets Here on the right)."
                                           )
                                  ),
                                  tags$div(class = "tip-row",
@@ -810,13 +811,35 @@ shinyUI(
                                                  style = "margin-right:7px;"),
                                           "GCP Streaming Dashboard — Last 2 Hours"
                                  ),
-                                 tags$div(class = "map-badge", "BigQuery • Live")
+                                 uiOutput("bq_status_badge")                # colour + text follow the feed status
                         ),
                         tags$div(class = "chart-panel-body",
                                  plotOutput("bq_stream_chart",
                                             height = "calc(100vh - 200px)")
                         )
-               )
+               ),
+
+               # ════════════════════════════════════════════════════════════════
+               # RIGHT — feed health and how the data gets here (2026-12-03)
+               # ════════════════════════════════════════════════════════════════
+               tags$div(class = "dash-right",
+                        tags$div(class = "chart-card",                                    # LIVE / DELAYED / STOPPED
+                                 tags$div(class = "chart-header", tags$span("Feed Health")),
+                                 uiOutput("bq_feed_health")
+                        ),
+                        tags$div(class = "chart-card",                                    # pipeline + guard-rails
+                                 tags$div(class = "chart-header", tags$span("How This Data Gets Here")),
+                                 tags$ol(style = "font-size:12px; padding-left:18px; margin:6px 0;",
+                                         tags$li("Cloud Scheduler calls the poller every 5 minutes."),
+                                         tags$li("Cloud Run service ", tags$code("gbfs-poller"),
+                                                 " reads the public GBFS feeds (New York, Washington DC, Chicago) and TfL BikePoint (London)."),
+                                         tags$li("It writes one 5-minute window per station to BigQuery with a free batch load job."),
+                                         tags$li("This tab queries the last 2 hours.")),
+                                 tags$p(style = "font-size:11.5px; color:#333; margin:4px 0 0;",
+                                        tags$b("Guard-rails: "),
+                                        "1 instance at most, 60-second time limit, and a daily cost check that alerts in Slack and by email if the feed stops or costs rise.")
+                        )
+               )  # end dash-right (GCP Stream)
 
       )  # end dashboard-wrapper (GCP Stream)
     )    # end GCP Stream tabPanel

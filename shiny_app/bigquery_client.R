@@ -133,3 +133,30 @@ query_latest_snapshot <- function() {
     NULL
   })
 }
+
+
+# ── Feed Health Query (2026-12-03) ────────────────────────────────────────────
+# Stations reporting per city per 5-minute window over the last 2 hours.
+# One small aggregate (at most 4 cities × 24 windows); feed_health() in
+# server_helpers.R turns it into LIVE / DELAYED / STOPPED.
+# Returns a data frame city | window_start | n_stations, an empty frame when
+# nothing arrived, or NULL on failure.
+query_feed_windows <- function(hours_back = 2) {
+  sql <- paste0(                                          # count rows (= stations) per city and window
+    "SELECT city, window_start, COUNT(*) AS n_stations ",
+    "FROM ", BQ_TABLE, " ",
+    "WHERE window_start >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL ", hours_back, " HOUR) ",
+    "GROUP BY city, window_start ",                        # one row per city-window
+    "ORDER BY city, window_start"
+  )
+  tryCatch({
+    result <- bigrquery::bq_project_query(BQ_PROJECT_ID, sql)    # run the query
+    df     <- bigrquery::bq_table_download(result, quiet = TRUE) # rows into R
+    df     <- as.data.frame(df)                                  # plain data frame for the helper
+    df$window_start <- as.POSIXct(df$window_start, tz = "UTC")   # BQ TIMESTAMP → POSIXct UTC
+    df                                                           # may have zero rows (feed stopped)
+  }, error = function(e) {
+    warning("[BigQuery] Feed health query failed: ", conditionMessage(e))
+    NULL                                                         # caller shows STOPPED / unknown
+  })
+}

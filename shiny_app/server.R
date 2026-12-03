@@ -1622,7 +1622,7 @@ shinyServer(function(input, output, session) {
 
   # ===========================================================================
   # GCP STREAM TAB (Phase 7F)
-  # Live station availability from BigQuery (written by Dataflow pipeline).
+  # Live station availability from BigQuery (written by the Cloud Run gbfs-poller).
   # Queries bike-demand-ml-system.bike_demand.station_snapshots every 5 minutes.
   # ===========================================================================
 
@@ -1656,6 +1656,59 @@ shinyServer(function(input, output, session) {
     bq_refresh_counter()                                   # manual refresh dependency
     if (!BQ_AVAILABLE) return(NULL)
     query_latest_snapshot()
+  })
+
+  # ── Feed health reactive (2026-12-03) ─────────────────────────────────────────
+  # LIVE / DELAYED / STOPPED from the newest window; NULL when not configured.
+  bq_health <- reactive({
+    bq_timer()                                             # auto-refresh dependency
+    bq_refresh_counter()                                   # manual refresh dependency
+    if (!BQ_AVAILABLE) return(NULL)                        # header shows NOT CONFIGURED
+    latest   <- bq_latest()                                # newest window per city in 24 h
+    fallback <- if (is.null(latest) || nrow(latest) == 0) NA else max(latest$latest_window)  # age when 2 h is empty
+    feed_health(query_feed_windows(2), now = Sys.time(), newest_fallback = fallback)
+  })
+
+  output$bq_status_badge <- renderUI({                     # header badge follows the feed status
+    status <- if (!BQ_AVAILABLE) "NOT CONFIGURED" else {
+      h <- bq_health(); if (is.null(h)) "STOPPED" else h$status
+    }
+    tags$div(class = "map-badge",
+             style = paste0("background:", feed_status_colour(status), "; color:#fff;"),
+             paste0("BigQuery \u2022 ", status))          # e.g. "BigQuery • LIVE"
+  })
+
+  output$bq_feed_health <- renderUI({                      # right pane: is the feed healthy?
+    if (!BQ_AVAILABLE) {
+      return(tags$p(style = "font-size:12px;", "Not configured on this machine (no BigQuery credentials)."))
+    }
+    h <- bq_health()                                       # list from feed_health()
+    req(h)
+    colour <- feed_status_colour(h$status)                 # status colour
+    why <- switch(h$status,                                # plain meaning of each status
+      LIVE    = "New data within the last 15 minutes.",
+      DELAYED = "Newest data is 15-60 minutes old.",
+      STOPPED = "No new data for over an hour (the daily cost check alerts on this).")
+    newest_txt <- if (is.na(h$newest)) "none in the last 24 h" else
+      paste0(format(h$newest, "%d %b %H:%M", tz = "UTC"), " UTC (", h$minutes_old, " min ago)")
+    city_rows <- lapply(seq_len(nrow(h$cities)), function(i) {   # stations per city vs usual
+      r <- h$cities[i, ]
+      tags$tr(tags$td(unname(BQ_CITY_SLUG_TO_NAME[r$city])),
+              tags$td(r$latest_n), tags$td(round(r$usual_n)),
+              tags$td(if (r$dropped) tags$span(style = "color:#f04124;", "\u26a0 below 80%") else "OK"))
+    })
+    tagList(
+      tags$p(style = "margin:0 0 6px;",
+             tags$span(style = paste0("background:", colour, "; color:#fff; padding:2px 8px; border-radius:3px; font-weight:bold;"),
+                       h$status), " ", tags$span(style = "font-size:12px;", why)),
+      tags$p(style = "font-size:12px; margin:0 0 2px;", tags$b("Newest window: "), newest_txt),
+      tags$p(style = "font-size:12px; margin:0 0 8px;", tags$b("Windows received (last 2 h): "),
+             h$windows_received, " of 24"),
+      if (length(city_rows) > 0)
+        tags$table(class = "summary-table",
+          tags$thead(tags$tr(tags$th("City"), tags$th("Stations now"), tags$th("Usual (2 h)"), tags$th(""))),
+          tags$tbody(city_rows))
+    )
   })
 
   # ── Connection status panel ────────────────────────────────────────────────────
@@ -1703,7 +1756,7 @@ shinyServer(function(input, output, session) {
         ),
         if (!is.null(last_ref))                           # show refresh time once a query has run
           tags$p(style = "font-size:11px; color:#333; margin:4px 0 0;",
-            "Last refresh: ", format(last_ref, "%H:%M:%S UTC")
+            "Last refresh: ", format(last_ref, "%H:%M:%S UTC", tz = "UTC")  # convert, not just label
           )
       )
     )

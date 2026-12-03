@@ -294,3 +294,43 @@ ride_skip_summary <- function(labels, reasons) {
 wind_word <- function(ms) {
   if (is.na(ms) || ms < 4) "light wind" else if (ms < 8) "moderate wind" else "strong wind"  # < 4 / 4-8 / 8+ m/s
 }
+
+# ── GCP Stream: feed health from the newest BigQuery windows (2026-12-03) ─────
+# The Cloud Run poller writes one 5-minute window per city. Status from the
+# newest window: LIVE (<= 15 min), DELAYED (<= 60 min), STOPPED (older; the
+# daily cost audit uses the same 60-minute limit).
+# Input:  windows — data frame city | window_start (POSIXct UTC) | n_stations
+#         for the last 2 h (NULL or empty when nothing arrived)
+#         now — current time; newest_fallback — newest window from a wider query
+# Output: list(status, newest, minutes_old, windows_received, cities)
+#         cities = city | latest_n | usual_n (2-h median) | dropped (< 80%)
+feed_health <- function(windows, now = Sys.time(), newest_fallback = NA) {
+  no_cities <- data.frame(city = character(0), latest_n = numeric(0), usual_n = numeric(0),
+                          dropped = logical(0), stringsAsFactors = FALSE)  # typed zero-row result
+  has_rows <- !is.null(windows) && nrow(windows) > 0                       # anything in the last 2 h?
+  newest <- if (has_rows) max(windows$window_start) else as.POSIXct(newest_fallback, tz = "UTC")  # latest window seen
+  minutes_old <- if (is.na(newest)) NA_real_ else                          # age in whole minutes
+    floor(as.numeric(difftime(now, newest, units = "mins")))
+  status <- if (is.na(minutes_old) || minutes_old > 60) "STOPPED" else     # nothing for over an hour
+    if (minutes_old > 15) "DELAYED" else "LIVE"                            # late, or on time
+  if (!has_rows) {                                                         # nothing to break down by city
+    return(list(status = status, newest = newest, minutes_old = minutes_old,
+                windows_received = 0, cities = no_cities))
+  }
+  cities <- sort(unique(windows$city))                                     # slugs, alphabetical
+  per_city <- do.call(rbind, lapply(cities, function(cty) {                # one summary row per city
+    w <- windows[windows$city == cty, , drop = FALSE]                      # this city's windows
+    latest_n <- w$n_stations[which.max(w$window_start)]                    # stations in its newest window
+    usual_n  <- stats::median(w$n_stations)                                # its usual count over 2 h
+    data.frame(city = cty, latest_n = latest_n, usual_n = usual_n,
+               dropped = latest_n < 0.8 * usual_n, stringsAsFactors = FALSE)  # flag a big drop
+  }))
+  list(status = status, newest = newest, minutes_old = minutes_old,
+       windows_received = length(unique(windows$window_start)),            # of 24 expected in 2 h
+       cities = per_city)
+}
+
+# Badge colour for a feed status (same palette as the demand levels)
+feed_status_colour <- function(status) {
+  switch(status, LIVE = "#43ac6a", DELAYED = "#e99002", STOPPED = "#f04124", "#888888")  # green / amber / red / grey
+}
