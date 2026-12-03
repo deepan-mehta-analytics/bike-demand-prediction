@@ -334,3 +334,50 @@ feed_health <- function(windows, now = Sys.time(), newest_fallback = NA) {
 feed_status_colour <- function(status) {
   switch(status, LIVE = "#43ac6a", DELAYED = "#e99002", STOPPED = "#f04124", "#888888")  # green / amber / red / grey
 }
+
+# ── Availability thresholds (few / some / plenty bikes) ──────────────────────
+
+# Colours for the three availability classes (same palette as the demand levels)
+AVAILABILITY_COLOURS <- c(few = "#f04124", some = "#e99002", plenty = "#43ac6a")  # red / amber / green
+
+# Rule C: thresholds computed live from the city's dock capacities
+rule_c_thresholds <- function(capacity) {
+  usable <- capacity[!is.na(capacity) & capacity > 0]                      # ignore missing and zero capacities
+  green_normal <- if (length(usable) == 0) 5L else                         # no usable capacity → minimum of 5
+    as.integer(max(5, ceiling(stats::median(usable) / 4)))                 # a quarter of the median capacity, at least 5
+  list(red_max = 2L,                                                       # red: 2 bikes or fewer
+       green_min_normal = green_normal,                                    # green from this many bikes in normal hours
+       green_min_busy = green_normal + 2L,                                 # green needs 2 more bikes in busy hours
+       source = "rule")                                                    # label shown in the legend
+}
+
+# Pick measured thresholds when a usable row exists, else rule C
+resolve_thresholds <- function(row, capacity) {
+  needed <- c("red_max", "green_min_normal", "green_min_busy")             # columns that must hold numbers
+  has_row <- !is.null(row) && nrow(row) >= 1 && all(needed %in% names(row))  # a row with the right columns
+  usable <- has_row && !any(is.na(unlist(row[1, needed])))                 # every threshold is a number
+  if (!usable) return(rule_c_thresholds(capacity))                         # fall back to the live rule
+  list(red_max = as.integer(row$red_max[1]),                               # measured red limit
+       green_min_normal = as.integer(row$green_min_normal[1]),             # measured normal-hour green
+       green_min_busy = as.integer(row$green_min_busy[1]),                 # measured busy-hour green
+       source = "measured",                                                # label shown in the legend
+       measured_on = as.Date(row$measured_on[1]))                          # day the job measured it
+}
+
+# Class of each station: "few", "some" or "plenty" (unknown bikes count as few)
+availability_class <- function(bikes, th, busy) {
+  green_min <- if (isTRUE(busy)) th$green_min_busy else th$green_min_normal  # threshold in force right now
+  result <- rep("some", length(bikes))                                     # default class, character even when empty
+  result[!is.na(bikes) & bikes >= green_min] <- "plenty"                   # enough bikes → plenty
+  result[is.na(bikes) | bikes <= th$red_max] <- "few"                      # unknown or at most the red limit → few
+  result                                                                   # one class per station
+}
+
+# One-line legend text naming the threshold in force and where it came from
+availability_legend <- function(city, th, busy) {
+  green_min <- if (isTRUE(busy)) th$green_min_busy else th$green_min_normal  # threshold in force right now
+  when <- if (isTRUE(busy)) "now (busy hour)" else "now"                   # busy-hour wording
+  origin <- if (identical(th$source, "measured"))                          # where the numbers came from
+    paste("measured", format(th$measured_on, "%Y-%m-%d")) else "rule"      # measured date or plain rule
+  paste0("Plenty = ", green_min, "+ bikes in ", city, " ", when, " \u00b7 ", origin)  # assemble the line
+}

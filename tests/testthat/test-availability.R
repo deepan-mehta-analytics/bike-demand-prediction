@@ -1,0 +1,82 @@
+# tests/testthat/test-availability.R
+# Availability thresholds (2026-12-03): rule C from live dock capacity, measured
+# rows from BigQuery when present, station classes and the map legend text.
+
+library(testthat)                                                          # testthat framework
+library(rprojroot)                                                         # repo-root resolution for source()
+proj_root <- find_root(is_git_root)                                        # walk to the .git boundary
+setwd(file.path(proj_root, "shiny_app"))                                   # match the Shiny app's working dir
+
+source("server_helpers.R")                                                 # module under test
+
+# ── rule_c_thresholds() ───────────────────────────────────────────────────────
+
+test_that("rule C scales with the median dock capacity", {
+  paris <- rule_c_thresholds(c(20, 30, 40))                                # median 30 → ceiling(30 / 4) = 8
+  expect_equal(paris$green_min_normal, 8L)                                 # normal-hour green threshold
+  expect_equal(paris$green_min_busy, 10L)                                  # busy adds 2
+  expect_equal(paris$red_max, 2L)                                          # red is always 2 or fewer
+  expect_equal(paris$source, "rule")                                       # labelled as the rule
+  chicago <- rule_c_thresholds(c(8, 10, 12))                               # median 10 → ceiling(2.5) = 3, floored to 5
+  expect_equal(chicago$green_min_normal, 5L)                               # minimum of 5
+  expect_equal(chicago$green_min_busy, 7L)                                 # busy = 5 + 2
+})
+
+test_that("rule C falls back to 5 / 7 without usable capacity", {
+  expect_equal(rule_c_thresholds(c(NA_real_, NA_real_))$green_min_normal, 5L)  # all NA
+  expect_equal(rule_c_thresholds(c(NA_real_, NA_real_))$green_min_busy, 7L)    # all NA, busy
+  expect_equal(rule_c_thresholds(numeric(0))$green_min_normal, 5L)         # empty vector
+  expect_equal(rule_c_thresholds(c(0, 0, NA))$green_min_busy, 7L)          # zero capacity ignored
+  expect_equal(rule_c_thresholds(c(0, 40, NA))$green_min_normal, 10L)      # zeros and NA dropped from the median
+})
+
+# ── resolve_thresholds() ──────────────────────────────────────────────────────
+
+test_that("a measured row wins and carries its date", {
+  row <- data.frame(red_max = 1L, green_min_normal = 6L, green_min_busy = 9L,
+                    source = "measured", measured_on = as.Date("2026-12-07"),
+                    stringsAsFactors = FALSE)                              # one measured row
+  th <- resolve_thresholds(row, c(20, 30, 40))                             # capacity would give 8 / 10
+  expect_equal(th$source, "measured")                                      # measured source
+  expect_equal(th$red_max, 1L)                                             # measured red
+  expect_equal(th$green_min_normal, 6L)                                    # measured normal green
+  expect_equal(th$green_min_busy, 9L)                                      # measured busy green
+  expect_equal(th$measured_on, as.Date("2026-12-07"))                      # date carried through
+})
+
+test_that("a row with NA thresholds, NULL or zero rows uses rule C", {
+  empty_row <- data.frame(red_max = NA_integer_, green_min_normal = NA_integer_,
+                          green_min_busy = NA_integer_, source = "rule",
+                          measured_on = as.Date(NA), stringsAsFactors = FALSE)  # unmeasured city
+  expect_equal(resolve_thresholds(empty_row, c(20, 30, 40))$source, "rule")     # NA → rule
+  expect_equal(resolve_thresholds(empty_row, c(20, 30, 40))$green_min_normal, 8L)  # rule C value
+  expect_equal(resolve_thresholds(NULL, c(20, 30, 40))$green_min_busy, 10L)     # NULL → rule
+  expect_equal(resolve_thresholds(empty_row[0, ], c(8, 10))$green_min_normal, 5L)  # zero rows → rule
+})
+
+# ── availability_class() ──────────────────────────────────────────────────────
+
+test_that("classes follow the thresholds", {
+  th <- list(red_max = 2L, green_min_normal = 6L, green_min_busy = 8L, source = "rule")  # busy green 8
+  expect_equal(availability_class(c(0L, 2L, 3L, 7L, 8L), th, busy = TRUE),
+               c("few", "few", "some", "some", "plenty"))                  # busy boundaries
+  expect_equal(availability_class(c(5L, 6L), th, busy = FALSE), c("some", "plenty"))  # normal green is 6
+  expect_equal(availability_class(c(5L, 6L), th, busy = TRUE), c("some", "some"))     # busy green is 8
+  expect_equal(availability_class(NA_integer_, th, busy = FALSE), "few")   # unknown bikes → few
+  expect_equal(availability_class(integer(0), th, busy = FALSE), character(0))  # empty in, empty out
+})
+
+# ── colours and legend ────────────────────────────────────────────────────────
+
+test_that("colours and legend text are exact", {
+  expect_equal(AVAILABILITY_COLOURS, c(few = "#f04124", some = "#e99002", plenty = "#43ac6a"))  # palette
+  rule <- list(red_max = 2L, green_min_normal = 6L, green_min_busy = 8L, source = "rule")  # rule thresholds
+  expect_equal(availability_legend("Paris", rule, TRUE),
+               "Plenty = 8+ bikes in Paris now (busy hour) \u00b7 rule")   # busy wording
+  expect_equal(availability_legend("Paris", rule, FALSE),
+               "Plenty = 6+ bikes in Paris now \u00b7 rule")               # normal wording
+  measured <- list(red_max = 2L, green_min_normal = 6L, green_min_busy = 8L,
+                   source = "measured", measured_on = as.Date("2026-12-07"))  # measured thresholds
+  expect_equal(availability_legend("Paris", measured, TRUE),
+               "Plenty = 8+ bikes in Paris now (busy hour) \u00b7 measured 2026-12-07")  # measured wording
+})
