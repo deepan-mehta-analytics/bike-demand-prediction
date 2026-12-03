@@ -160,3 +160,111 @@ query_feed_windows <- function(hours_back = 2) {
     NULL                                                         # caller shows STOPPED / unknown
   })
 }
+
+
+# ── Availability Tables (2026-12-03) ──────────────────────────────────────────
+# Readers for the two tables the weekly Python calibration job writes:
+#   availability_thresholds  one row per city (measured, or a "rule" row with NULL thresholds)
+#   station_drain_rates      per station and local hour: typical bike change over 30 minutes
+# Both readers never raise: on any failure they return a zero-row frame with the right
+# columns and types, so the app falls back to rule C and the forecast.
+
+AVAILABILITY_SLUG_TO_NAME <- c(               # slug → display name, including the rule-only cities
+  BQ_CITY_SLUG_TO_NAME,                       # reuse the four live-feed cities unchanged
+  paris = "Paris",                            # rule row only, no live feed
+  seoul = "Seoul"                             # rule row only, no live feed
+)
+
+BQ_THRESHOLDS_TABLE <- paste0(                # fully qualified thresholds table with backtick quoting
+  "`", BQ_PROJECT_ID, ".bike_demand.availability_thresholds`"
+)
+
+BQ_DRAIN_TABLE <- paste0(                     # fully qualified drain-rate table with backtick quoting
+  "`", BQ_PROJECT_ID, ".bike_demand.station_drain_rates`"
+)
+
+# Zero-row thresholds frame with the documented columns and types.
+empty_thresholds_frame <- function() {
+  data.frame(
+    city             = character(),           # display name
+    red_max          = integer(),             # largest bike count shown red
+    green_min_normal = integer(),             # smallest green count in normal hours
+    green_min_busy   = integer(),             # smallest green count in busy hours
+    lookahead_min    = integer(),             # minutes looked ahead
+    source           = character(),           # "measured" or "rule"
+    measured_on      = as.Date(character()),  # date the job measured
+    days_of_data     = integer(),             # usable calendar days
+    observations     = integer(),             # observations behind the numbers
+    stringsAsFactors = FALSE                  # keep text as text
+  )
+}
+
+# Zero-row drain-rate frame with the documented columns and types.
+empty_drain_frame <- function() {
+  data.frame(
+    STATION_ID           = character(),      # upper-case station key, matches the live frames
+    local_hour           = integer(),        # hour of day in the city's local time
+    net_change_per_30min = double(),         # typical bike change over 30 minutes
+    stringsAsFactors = FALSE                 # keep text as text
+  )
+}
+
+# Returns one row per city with typed columns; zero rows on any failure.
+query_availability_thresholds <- function() {
+  if (!bq_auth_safe()) return(empty_thresholds_frame())  # no credentials: safe empty frame
+  sql <- paste0(                                          # small table (about six rows)
+    "SELECT city, red_max, green_min_normal, green_min_busy, lookahead_min, ",
+    "source, measured_on, days_of_data, observations ",
+    "FROM ", BQ_THRESHOLDS_TABLE
+  )
+  tryCatch({
+    result <- bigrquery::bq_project_query(BQ_PROJECT_ID, sql)       # run the query
+    df     <- as.data.frame(bigrquery::bq_table_download(result, quiet = TRUE))  # rows into R
+    if (nrow(df) == 0) return(empty_thresholds_frame())             # nothing written yet
+    out <- empty_thresholds_frame()[seq_len(nrow(df)), ]            # typed template with NA rows
+    out$city             <- unname(AVAILABILITY_SLUG_TO_NAME[as.character(df$city)])  # slug → display name
+    out$red_max          <- as.integer(df$red_max)                  # NULL becomes NA_integer_
+    out$green_min_normal <- as.integer(df$green_min_normal)         # normal-hours green threshold
+    out$green_min_busy   <- as.integer(df$green_min_busy)           # busy-hours green threshold
+    out$lookahead_min    <- as.integer(df$lookahead_min)            # look-ahead minutes
+    out$source           <- as.character(df$source)                 # measured or rule
+    out$measured_on      <- as.Date(df$measured_on)                 # DATE → Date
+    out$days_of_data     <- as.integer(df$days_of_data)             # usable days
+    out$observations     <- as.integer(df$observations)             # evidence count
+    rownames(out) <- NULL                                           # clean row names
+    out                                                             # typed frame
+  }, error = function(e) {
+    warning("[BigQuery] Availability thresholds query failed: ", conditionMessage(e))
+    empty_thresholds_frame()                                        # app falls back to rule C
+  })
+}
+
+# Returns STATION_ID | local_hour | net_change_per_30min for one city; zero rows on failure.
+# Filters by city in SQL: the table holds about 150k rows, up to 60k for one city.
+query_station_drain_rates <- function(city_name) {
+  city_slug <- unname(BQ_CITY_NAME_TO_SLUG[city_name])    # display name → slug
+  if (length(city_slug) != 1 || is.na(city_slug)) {       # city has no live feed / drain rates
+    warning("[BigQuery] Unknown city for drain-rate query: ", city_name)
+    return(empty_drain_frame())                           # safe empty frame
+  }
+  if (!bq_auth_safe()) return(empty_drain_frame())        # no credentials: safe empty frame
+  sql <- paste0(                                          # one city only, never the whole table
+    "SELECT station_id, local_hour, net_change_per_30min ",
+    "FROM ", BQ_DRAIN_TABLE, " ",
+    "WHERE city = '", city_slug, "'"
+  )
+  tryCatch({
+    result <- bigrquery::bq_project_query(BQ_PROJECT_ID, sql)       # run the query
+    df     <- as.data.frame(bigrquery::bq_table_download(result, quiet = TRUE))  # rows into R
+    if (nrow(df) == 0) return(empty_drain_frame())                  # no rates for this city
+    data.frame(
+      STATION_ID           = toupper(as.character(df$station_id)),  # upper-case key like the live frames
+      local_hour           = as.integer(df$local_hour),             # integer hour
+      net_change_per_30min = as.numeric(df$net_change_per_30min),   # double rate
+      stringsAsFactors = FALSE                                      # keep text as text
+    )
+  }, error = function(e) {
+    warning("[BigQuery] Drain-rate query failed: ", conditionMessage(e))
+    empty_drain_frame()                                             # app falls back to forecast
+  })
+}
