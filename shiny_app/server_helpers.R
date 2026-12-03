@@ -183,10 +183,15 @@ NEED_COLOURS <- c(runs_out = "#f04124", ok = "#43ac6a", fills_up = "#008cba")  #
 # Input:  stations — live frame (STATION_ID, AVAILABLE_BIKES, CAPACITY; NULL or zero rows allowed)
 #         drain — STATION_ID | local_hour | net_change_per_30min (zero rows when no history)
 #         th — thresholds list from resolve_thresholds(); now_utc — POSIXct; city — app city name
-#         next_high — TRUE when the city's next demand slot is High
+#         next_high — TRUE when the city's next demand slot is High (widens running out for forecast stations)
+#         next_level — the next slot's level ("large"/"medium"/"small") for the 60/50/40% target fill;
+#           NA (default) gives target_fill()'s own default of 50%, or 60% when only next_high is TRUE
+# Stations with an unknown bike count (NA) are always NEED "ok": never a van destination, never counted as spare
 # Output: stations plus EXPECTED_BIKES, METHOD ("history"/"forecast"), NEED, TARGET_BIKES
-operator_classes <- function(stations, drain, th, now_utc, city, next_high) {
+operator_classes <- function(stations, drain, th, now_utc, city, next_high, next_level = NA_character_) {
   # ── Empty input ──
+  high_next <- isTRUE(next_high) || identical(next_level, "large")         # High next slot by either argument
+  level <- if (!is.na(next_level)) next_level else if (high_next) "large" else NA_character_  # level that sets the target fill
   if (is.null(stations) || nrow(stations) == 0) {                          # nothing to classify
     return(data.frame(EXPECTED_BIKES = numeric(0), METHOD = character(0),
                       NEED = character(0), TARGET_BIKES = numeric(0),
@@ -212,14 +217,14 @@ operator_classes <- function(stations, drain, th, now_utc, city, next_high) {
 
   # ── Class ──
   red_limit <- ifelse(has_history, th$red_max,                             # measured rate → plain red limit
-                      th$red_max + if (isTRUE(next_high)) 2L else 0L)      # forecast fallback + High next slot → widen by 2
-  need <- rep("ok", nrow(stations))                                        # default class
+                      th$red_max + if (high_next) 2L else 0L)      # forecast fallback + High next slot → widen by 2
+  need <- rep("ok", nrow(stations))                                        # default class (also kept for unknown bike counts)
   free_docks <- stations$CAPACITY - expected                               # NA when capacity unknown
   need[!is.na(free_docks) & free_docks <= 2] <- "fills_up"                 # at most 2 free docks left (capacity must be known)
   need[!is.na(expected) & expected <= red_limit] <- "runs_out"             # running out wins over everything else
 
   # ── Target fill, used for bikes needed / spare ──
-  goal <- ceiling(target_fill(if (isTRUE(next_high)) "large" else "medium") * stations$CAPACITY)  # 60% before High, else 50%
+  goal <- ceiling(target_fill(level) * stations$CAPACITY)  # 60% High / 50% Medium / 40% Low
   goal[is.na(goal)] <- th$green_min_normal                                 # unknown capacity → the green threshold
 
   out <- stations                                                          # keep every live column

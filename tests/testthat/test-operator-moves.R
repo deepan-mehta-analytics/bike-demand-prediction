@@ -208,3 +208,24 @@ test_that("a running-out station with no history is ranked by its expected bikes
   out <- suggest_moves(NULL, classified = cls)
   expect_equal(out$moves$to, c("S y", "S x"))                              # 1 bike before 2 bikes
 })
+
+# ── fix round 1: 40/50/60 target fill and unknown bike counts ────────────────
+
+test_that("target bikes follow the next slot level (40 / 50 / 60 percent)", {
+  st <- live("a", 5, 25)                                                   # capacity 25
+  tb <- function(...) operator_classes(st, rates("a", 0, 0)[0, ], th_rule, chicago_midnight, "Chicago", ...)$TARGET_BIKES
+  expect_equal(tb(FALSE, "small"), 10)                                     # ceiling(0.4 * 25)
+  expect_equal(tb(FALSE, "medium"), 13)                                    # ceiling(0.5 * 25)
+  expect_equal(tb(TRUE, "large"), 15)                                      # ceiling(0.6 * 25)
+  expect_equal(tb(FALSE), 13)                                              # NA level, not High → 50%
+  expect_equal(tb(TRUE), 15)                                               # NA level but next_high → 60%
+})
+
+test_that("a station with unknown bikes is ok, spares nothing and is never a move end", {
+  st <- live(c("n", "r", "g"), c(NA, 0, 18), c(20, 20, 20))
+  cls <- operator_classes(st, rates("n", 0, 0)[0, ], th_rule, chicago_midnight, "Chicago", FALSE)
+  expect_equal(cls$NEED, c("ok", "runs_out", "fills_up"))
+  expect_equal(operator_needs(cls)$spare[1], 0)                            # contributes no spare
+  out <- suggest_moves(NULL, classified = cls)
+  expect_false("S n" %in% c(out$moves$to, out$moves$from, out$sources$station))
+})
