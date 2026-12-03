@@ -174,7 +174,98 @@ haversine_km <- function(lat1, lon1, lat2, lon2) {                         # gre
   6371 * 2 * atan2(sqrt(a), sqrt(1 - a))                                   # Earth radius × central angle
 }
 
-suggest_moves <- function(stations, target = 0.5, n = 5, radius_km = 2) {   # radius = how far a crew will reasonably drive for a better source
+# ── Operator: coming demand (next 30 minutes) ────────────────────────────────
+
+# Colours for the three coming-demand classes (same palette as the rest of the app)
+NEED_COLOURS <- c(runs_out = "#f04124", ok = "#43ac6a", fills_up = "#008cba")  # red / green / blue
+
+# Classify each live station by where its bike count is heading in 30 minutes
+# Input:  stations — live frame (STATION_ID, AVAILABLE_BIKES, CAPACITY; NULL or zero rows allowed)
+#         drain — STATION_ID | local_hour | net_change_per_30min (zero rows when no history)
+#         th — thresholds list from resolve_thresholds(); now_utc — POSIXct; city — app city name
+#         next_high — TRUE when the city's next demand slot is High
+# Output: stations plus EXPECTED_BIKES, METHOD ("history"/"forecast"), NEED, TARGET_BIKES
+operator_classes <- function(stations, drain, th, now_utc, city, next_high) {
+  # ── Empty input ──
+  if (is.null(stations) || nrow(stations) == 0) {                          # nothing to classify
+    return(data.frame(EXPECTED_BIKES = numeric(0), METHOD = character(0),
+                      NEED = character(0), TARGET_BIKES = numeric(0),
+                      stringsAsFactors = FALSE))                           # typed zero-row result
+  }
+
+  # ── Usual change for the city's current local hour ──
+  hour_now <- as.integer(format(now_utc, "%H", tz = city_timezone(city)))  # local hour in the city's own zone (handles daylight saving)
+  rates <- if (is.null(drain) || nrow(drain) == 0) NULL else               # no history at all → nothing to join
+    drain[!is.na(drain$local_hour) & drain$local_hour == hour_now, , drop = FALSE]  # only this hour's rows
+  row_at <- if (is.null(rates)) rep(NA_integer_, nrow(stations)) else      # live station → its drain row, if any
+    match(stations$STATION_ID, rates$STATION_ID)                           # ids joined exactly as stored; unknown drain ids are ignored
+  change <- if (is.null(rates)) rep(NA_real_, nrow(stations)) else rates$net_change_per_30min[row_at]  # NA where no row
+  has_history <- !is.na(change)                                            # TRUE when a measured rate exists
+  change[!has_history] <- 0                                                # fallback: no change expected
+
+  # ── Expected bikes in 30 minutes ──
+  bikes <- stations$AVAILABLE_BIKES                                        # bikes right now
+  expected <- bikes + change                                               # where the count is heading
+  expected <- pmax(expected, 0)                                            # a station cannot hold fewer than 0 bikes
+  known_cap <- !is.na(stations$CAPACITY)                                   # capacity known?
+  expected[known_cap] <- pmin(expected[known_cap], stations$CAPACITY[known_cap])  # nor more than its docks
+
+  # ── Class ──
+  red_limit <- ifelse(has_history, th$red_max,                             # measured rate → plain red limit
+                      th$red_max + if (isTRUE(next_high)) 2L else 0L)      # forecast fallback + High next slot → widen by 2
+  need <- rep("ok", nrow(stations))                                        # default class
+  free_docks <- stations$CAPACITY - expected                               # NA when capacity unknown
+  need[!is.na(free_docks) & free_docks <= 2] <- "fills_up"                 # at most 2 free docks left (capacity must be known)
+  need[!is.na(expected) & expected <= red_limit] <- "runs_out"             # running out wins over everything else
+
+  # ── Target fill, used for bikes needed / spare ──
+  goal <- ceiling(target_fill(if (isTRUE(next_high)) "large" else "medium") * stations$CAPACITY)  # 60% before High, else 50%
+  goal[is.na(goal)] <- th$green_min_normal                                 # unknown capacity → the green threshold
+
+  out <- stations                                                          # keep every live column
+  out$EXPECTED_BIKES <- expected                                           # bikes in 30 minutes
+  out$METHOD <- ifelse(has_history, "history", "forecast")                 # where the change came from
+  out$NEED <- need                                                         # runs_out / ok / fills_up
+  out$TARGET_BIKES <- goal                                                 # bikes each station should hold
+  out                                                                      # classified frame
+}
+
+# Bikes each running-out station needs, and bikes every other station can spare
+# Output: list(need, spare) — numeric vectors, one value per row of classified
+operator_needs <- function(classified) {
+  runs_out <- classified$NEED == "runs_out"                                # stations that will be short
+  need <- pmax(classified$TARGET_BIKES - classified$EXPECTED_BIKES, 0)     # bikes to reach target by the time demand hits
+  need[!runs_out] <- 0                                                     # only running-out stations need bikes
+  spare <- pmax(classified$AVAILABLE_BIKES - classified$TARGET_BIKES, 0)   # bikes above target right now
+  spare[runs_out | is.na(spare)] <- 0                                      # a running-out or unknown station gives nothing
+  list(need = need, spare = spare)                                         # both per-station vectors
+}
+
+# One line saying how many running-out stations the spare bikes can cover
+inventory_line <- function(classified) {
+  amounts <- operator_needs(classified)                                    # needed and spare per station
+  runs_out <- which(classified$NEED == "runs_out")                         # running-out rows
+  ranked <- runs_out[order(classified$EXPECTED_BIKES[runs_out], classified$AVAILABLE_BIKES[runs_out])]  # most urgent first
+  covered <- sum(cumsum(amounts$need[ranked]) <= sum(amounts$spare))       # how many fit in the spare total, in order
+  paste0("Spare bikes can cover ", covered, " of ", length(runs_out), " ",  # N of M
+         if (length(runs_out) == 1) "station" else "stations",             # singular for exactly one
+         " running out.")                                                  # closing words
+}
+
+# One line saying how much of the picture comes from station history
+method_note <- function(classified, city) {
+  total <- nrow(classified)                                                # live stations
+  with_history <- sum(classified$METHOD == "history")                      # stations using their own history
+  if (with_history == 0) return(paste0("City forecast for all stations (no history for ", city, " yet)."))  # no history anywhere
+  paste0("Station history for ", with_history, " of ", total, " ",         # X of Y
+         if (total == 1) "station" else "stations",                        # singular for exactly one
+         "; city forecast for the rest.")                                  # fallback wording
+}
+
+# Pair stations that need bikes with stations that can give them
+# `classified` (from operator_classes) switches to coming-demand mode: destinations are the
+# running-out stations, most urgent first, and sources that will fill up come first.
+suggest_moves <- function(stations, target = 0.5, n = 5, radius_km = 2, classified = NULL) {   # radius = how far a crew will reasonably drive for a better source
   empty_moves   <- data.frame(to = character(0), to_bikes = integer(0), to_capacity = integer(0),
                               needed = numeric(0), from = character(0), spare = numeric(0),
                               bikes = numeric(0), km = numeric(0),
@@ -182,17 +273,31 @@ suggest_moves <- function(stations, target = 0.5, n = 5, radius_km = 2) {   # ra
                               stringsAsFactors = FALSE)                    # typed zero-row result
   empty_sources <- data.frame(station = character(0), spare = numeric(0), bikes = integer(0),
                               capacity = integer(0), stringsAsFactors = FALSE)
+  if (!is.null(classified)) stations <- classified                         # coming-demand mode uses the classified frame
   if (is.null(stations) || nrow(stations) == 0) return(list(moves = empty_moves, sources = empty_sources))
 
-  goal  <- ceiling(target * stations$CAPACITY)                             # bikes each station should hold
-  need  <- goal - stations$AVAILABLE_BIKES                                 # >0 = needs bikes, <0 = has spare
-  needy <- stations[need > 0, , drop = FALSE]                              # stations below target
-  needy$needed <- need[need > 0]                                           # how many each needs
-  needy <- needy[order(-needy$needed, needy$AVAILABLE_BIKES), , drop = FALSE]  # most needed first; ties → emptier first
+  if (is.null(classified)) {                                               # ── plain mode: gap to a city-wide target ──
+    goal  <- ceiling(target * stations$CAPACITY)                           # bikes each station should hold
+    need  <- goal - stations$AVAILABLE_BIKES                               # >0 = needs bikes, <0 = has spare
+    needy <- stations[need > 0, , drop = FALSE]                            # stations below target
+    needy$needed <- need[need > 0]                                         # how many each needs
+    needy <- needy[order(-needy$needed, needy$AVAILABLE_BIKES), , drop = FALSE]  # most needed first; ties → emptier first
+    spare <- stations[need < 0, , drop = FALSE]                            # stations above target
+    spare$spare <- -need[need < 0]                                         # how many each can give
+    spare$fills <- rep(FALSE, nrow(spare))                                 # no coming-demand preference in plain mode
+    spare <- spare[order(-spare$spare), , drop = FALSE]                    # most spare first
+  } else {                                                                 # ── coming-demand mode ──
+    amounts <- operator_needs(classified)                                  # needed / spare per station
+    needy <- classified[classified$NEED == "runs_out" & amounts$need > 0, , drop = FALSE]  # running out and short of target
+    needy$needed <- amounts$need[classified$NEED == "runs_out" & amounts$need > 0]  # bikes each needs
+    needy <- needy[order(needy$EXPECTED_BIKES, needy$AVAILABLE_BIKES), , drop = FALSE]  # most urgent (lowest expected) first
+    giving <- amounts$spare > 0                                            # stations with something to give
+    spare <- classified[giving, , drop = FALSE]                            # candidate sources
+    spare$spare <- amounts$spare[giving]                                   # bikes each can give
+    spare$fills <- spare$NEED == "fills_up"                                # stations about to overfill give first
+    spare <- spare[order(-spare$fills, -spare$spare), , drop = FALSE]      # fills-up first, then most spare
+  }
   needy <- utils::head(needy, n)                                           # top n
-  spare <- stations[need < 0, , drop = FALSE]                              # stations above target
-  spare$spare <- -need[need < 0]                                           # how many each can give
-  spare <- spare[order(-spare$spare), , drop = FALSE]                      # most spare first
 
   sources <- data.frame(station = spare$STATION_NAME, spare = spare$spare,
                         bikes = spare$AVAILABLE_BIKES, capacity = spare$CAPACITY,
@@ -213,7 +318,7 @@ suggest_moves <- function(stations, target = 0.5, n = 5, radius_km = 2) {   # ra
     gives <- pmin(s$needed, spare$spare[free])                             # bikes each source could supply
     near  <- d <= radius_km                                                # sources within driving radius
     pick  <- if (any(near)) {                                              # most bikes within radius, nearest on ties
-      which(near)[order(-gives[near], d[near])[1]]
+      which(near)[order(-spare$fills[free][near], -gives[near], d[near])[1]]  # fills-up sources first (coming-demand mode)
     } else which.min(d)                                                    # nobody close → nearest overall
     j <- free[pick]                                                        # chosen source
     d <- d[pick]                                                           # its distance (used below)

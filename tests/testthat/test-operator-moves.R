@@ -89,3 +89,122 @@ test_that("a restock station with no source left is listed with no source", {
   expect_equal(nrow(out$moves), 2L)                                        # still listed (needs bikes)
   expect_true(all(is.na(out$moves$from)))                                  # but no source to take from
 })
+
+# ── operator_classes() / inventory_line() / method_note() (2026-12-03) ───────
+
+suppressMessages(source("model_prediction.R"))                             # city_timezone() used for the local hour
+
+th_rule <- list(red_max = 2L, green_min_normal = 5L, green_min_busy = 7L, source = "rule")  # rule C thresholds
+chicago_midnight <- as.POSIXct("2026-12-03 06:00:00", tz = "UTC")          # 00:00 in Chicago (CST, UTC-6)
+
+live <- function(ids, bikes, cap) data.frame(                              # tiny live frame builder
+  STATION_ID = ids, STATION_NAME = paste("S", ids), LAT = 41.88 + seq_along(ids) / 1000,
+  LNG = -87.63 + seq_along(ids) / 1000, AVAILABLE_BIKES = as.integer(bikes),
+  CAPACITY = as.integer(cap), stringsAsFactors = FALSE)
+rates <- function(ids, hour, change) data.frame(                           # drain-rate frame builder
+  STATION_ID = ids, local_hour = as.integer(hour), net_change_per_30min = change, stringsAsFactors = FALSE)
+
+test_that("a station losing 6 bikes with 5 left runs out", {
+  out <- operator_classes(live("a", 5, 20), rates("a", 0, -6), th_rule, chicago_midnight, "Chicago", FALSE)
+  expect_equal(out$NEED, "runs_out")
+  expect_equal(out$METHOD, "history")
+  expect_equal(out$EXPECTED_BIKES, 0)                                      # clamped at zero
+})
+
+test_that("a station gaining bikes up to 2 free docks fills up", {
+  out <- operator_classes(live("a", 6, 10), rates("a", 0, 3), th_rule, chicago_midnight, "Chicago", FALSE)
+  expect_equal(out$NEED, "fills_up")                                       # 9 of 10 docks
+})
+
+test_that("unknown capacity never fills up", {
+  st <- live("a", 6, 10); st$CAPACITY <- NA_integer_
+  out <- operator_classes(st, rates("a", 0, 3), th_rule, chicago_midnight, "Chicago", FALSE)
+  expect_equal(out$NEED, "ok")
+  expect_equal(out$TARGET_BIKES, 5)                                        # falls back to green_min_normal
+})
+
+test_that("a station absent from the drain frame uses the forecast with change 0", {
+  out <- operator_classes(live(c("a", "b"), c(8, 8), c(20, 20)), rates("a", 0, -1), th_rule,
+                          chicago_midnight, "Chicago", FALSE)
+  expect_equal(out$METHOD, c("history", "forecast"))
+  expect_equal(out$EXPECTED_BIKES, c(7, 8))
+})
+
+test_that("a drain row for a station not in the live feed is ignored", {
+  out <- operator_classes(live("a", 8, 20), rates(c("a", "ghost"), c(0, 0), c(-1, -9)), th_rule,
+                          chicago_midnight, "Chicago", FALSE)
+  expect_equal(nrow(out), 1L)
+  expect_equal(out$EXPECTED_BIKES, 7)
+})
+
+test_that("the local hour comes from the city zone", {
+  d <- rates(c("a", "a"), c(0, 6), c(-4, +4))                              # hour 0 drains, hour 6 gains
+  out <- operator_classes(live("a", 8, 20), d, th_rule, chicago_midnight, "Chicago", FALSE)
+  expect_equal(out$EXPECTED_BIKES, 4)                                      # Chicago is at hour 0 (UTC hour is 6)
+  out_utc <- operator_classes(live("a", 8, 20), d, th_rule, chicago_midnight, "Nowhere", FALSE)
+  expect_equal(out_utc$EXPECTED_BIKES, 12)                                 # unknown city → UTC hour 6
+})
+
+test_that("daylight saving shifts the hour (Chicago summer is UTC-5)", {
+  d <- rates(c("a", "a"), c(0, 1), c(-4, +4))
+  out <- operator_classes(live("a", 8, 20), d, th_rule, as.POSIXct("2026-07-03 06:00:00", tz = "UTC"), "Chicago", FALSE)
+  expect_equal(out$EXPECTED_BIKES, 12)                                     # 01:00 local in July
+})
+
+test_that("next_high widens running out by 2 only for forecast stations", {
+  st <- live(c("a", "b"), c(4, 4), c(20, 20))
+  d <- rates("b", 0, 0)                                                    # b has history, a does not
+  calm <- operator_classes(st, d, th_rule, chicago_midnight, "Chicago", FALSE)
+  busy <- operator_classes(st, d, th_rule, chicago_midnight, "Chicago", TRUE)
+  expect_equal(calm$NEED, c("ok", "ok"))                                   # 4 bikes > red_max 2
+  expect_equal(busy$NEED, c("runs_out", "ok"))                             # forecast a: 4 <= 2 + 2; history b stays ok
+})
+
+test_that("empty and NULL inputs give an empty frame", {
+  expect_equal(nrow(operator_classes(live("a", 1, 2)[0, ], rates("a", 0, 0)[0, ], th_rule, chicago_midnight, "Paris", FALSE)), 0L)
+  expect_equal(nrow(operator_classes(NULL, NULL, th_rule, chicago_midnight, "Paris", FALSE)), 0L)
+  expect_equal(nrow(operator_classes(live("a", 5, 20), rates("a", 0, 0)[0, ], th_rule, chicago_midnight, "Paris", FALSE)), 1L)
+})
+
+test_that("need colours are the agreed palette", {
+  expect_equal(unname(NEED_COLOURS), c("#f04124", "#43ac6a", "#008cba"))
+  expect_equal(names(NEED_COLOURS), c("runs_out", "ok", "fills_up"))
+})
+
+# Shared city for the line / ranking tests: two stations run out, one fills up, one has spare
+cls_city <- function() {
+  st <- live(c("r1", "r2", "f1", "k1"), c(1, 0, 18, 14), c(20, 20, 20, 20))
+  operator_classes(st, rates(c("r1", "r2", "f1"), 0, c(-1, 0, 2)), th_rule, chicago_midnight, "Chicago", FALSE)
+}
+
+test_that("inventory line counts how many running-out stations the spare bikes cover", {
+  cls <- cls_city()                                                        # target 10: r2 needs 10, r1 needs 10; spare f1 8 (after +2 expected 20 → spare uses current 18-10), k1 4
+  expect_equal(cls$NEED, c("runs_out", "runs_out", "fills_up", "ok"))
+  expect_equal(inventory_line(cls), "Spare bikes can cover 1 of 2 stations running out.")  # 12 spare covers r2 (10) only
+  one <- cls[c(2, 3), ]                                                    # one running out, plenty spare
+  expect_equal(inventory_line(one), "Spare bikes can cover 0 of 1 station running out.")   # 8 spare < 10 needed
+})
+
+test_that("method note covers history, partial history and the no-history form", {
+  cls <- cls_city()
+  expect_equal(method_note(cls, "Chicago"), "Station history for 3 of 4 stations; city forecast for the rest.")
+  none <- operator_classes(live(c("a", "b"), c(5, 5), c(20, 20)), rates("a", 0, 0)[0, ], th_rule, chicago_midnight, "Paris", FALSE)
+  expect_equal(method_note(none, "Paris"), "City forecast for all stations (no history for Paris yet).")
+  expect_equal(method_note(cls[1, ], "Chicago"), "Station history for 1 of 1 station; city forecast for the rest.")
+})
+
+test_that("coming-demand moves rank by expected bikes and prefer fills-up sources", {
+  cls <- cls_city()
+  out <- suggest_moves(NULL, classified = cls, n = 5)
+  expect_equal(out$moves$to, c("S r2", "S r1"))                            # expected 0 before expected 0 → tie by current bikes (0 first)
+  expect_equal(out$moves$from[1], "S f1")                                  # fills_up source preferred over bigger-or-equal ok source
+  expect_equal(out$sources$station[1], "S f1")                             # fills_up listed first
+  expect_equal(nrow(suggest_moves(cls[0, ], classified = cls[0, ])$moves), 0L)
+})
+
+test_that("a running-out station with no history is ranked by its expected bikes", {
+  st <- live(c("x", "y", "z"), c(2, 1, 15), c(20, 20, 20))
+  cls <- operator_classes(st, rates("x", 0, -2)[0, ], th_rule, chicago_midnight, "Chicago", FALSE)
+  out <- suggest_moves(NULL, classified = cls)
+  expect_equal(out$moves$to, c("S y", "S x"))                              # 1 bike before 2 bikes
+})
