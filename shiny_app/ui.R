@@ -574,12 +574,12 @@ shinyUI(
                         tags$div(class = "dash-card",
                                  tags$h5("Rebalancing Need"),
                                  tags$div(class = "filter-btn-row",
-                                          actionButton("need_runs_out", "Runs out soon", class = "btn btn-danger"),
-                                          actionButton("need_ok",       "OK",            class = "btn btn-success"),
-                                          actionButton("need_fills_up", "Fills up soon", class = "btn btn-info")
+                                          actionButton("need_runs_out", "Empty soon", class = "btn btn-danger"),   # red: send bikes
+                                          actionButton("need_ok",       "Balanced",   class = "btn btn-success"),  # green: no action
+                                          actionButton("need_fills_up", "Full soon",  class = "btn btn-info")      # blue: collect bikes
                                  ),
                                  tags$p(class = "filter-hint", "Pick one to show only those stations. Click it again to show all."),  # what the buttons do
-                                 uiOutput("operator_need_note")  # empty-state message
+                                 uiOutput("operator_need_note")  # note for the picked button + empty-state message
                         ),
 
                         # Rebalancing colour legend (red limit depends on the city, so it is rendered server-side)

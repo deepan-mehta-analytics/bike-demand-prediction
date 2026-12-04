@@ -146,9 +146,9 @@ test_that("avail_plenty filters station markers and a second click restores them
 })
 
 
-# ── Test 6: Operator "Runs out soon" shows only running-out stations ──────────
+# ── Test 6: Operator "Empty soon" shows only empty-soon stations ──────────
 # Opens the Operator tab (London has a live feed), counts the station dots, picks
-# "Runs out soon" and expects fewer dots (most stations are not running out);
+# "Empty soon" and expects fewer dots (most stations are not running out);
 # a second click restores every dot. Dots are SVG paths in the live DOM; the
 # count is polled until it changes, because the map redraws after the click.
 # NOT run locally by the author (no model.csv / browser there): CI runs it.
@@ -176,7 +176,7 @@ test_that("need_runs_out filters the operator map and a second click restores it
   all_dots <- app$get_js(count_js)                                      # dots with nothing picked
   skip_if(all_dots == 0L, "No live London stations reachable — nothing to filter")  # feed down → skip
 
-  app$click("need_runs_out")                                            # pick "Runs out soon"
+  app$click("need_runs_out")                                            # pick "Empty soon"
   runs_out_dots <- wait_for_count_change(all_dots)                      # dots after the filter redraw
   expect_lt(runs_out_dots, all_dots)                                    # only running-out stations remain
 

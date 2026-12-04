@@ -242,9 +242,9 @@ operator_marker_frame <- function(classified, pick = NULL) {
   stations <- classified                                                   # work on a copy
   if (!is.null(pick)) stations <- stations[stations$NEED == pick, , drop = FALSE]  # keep only the picked class
   n <- nrow(stations)                                                      # rows left to draw
-  need_words <- c(runs_out = "RUNS OUT SOON — send bikes here",       # operator-facing wording per class
-                  ok = "OK — no action needed",
-                  fills_up = "FILLS UP SOON — bikes can be collected")
+  need_words <- c(runs_out = "EMPTY SOON — send bikes here",          # operator-facing wording per class
+                  ok = "BALANCED — no action needed",
+                  fills_up = "FULL SOON — collect bikes here")
   if (n == 0) {                                                            # nothing to draw: typed empty columns
     stations$marker_color <- character(0)                                  # no colours
     stations$marker_radius <- integer(0)                                   # no sizes
@@ -286,8 +286,7 @@ inventory_line <- function(classified) {
   ranked <- runs_out[order(classified$EXPECTED_BIKES[runs_out], classified$AVAILABLE_BIKES[runs_out])]  # most urgent first
   covered <- sum(cumsum(amounts$need[ranked]) <= sum(amounts$spare))       # how many fit in the spare total, in order
   paste0("Spare bikes can cover ", covered, " of ", length(runs_out), " ",  # N of M
-         if (length(runs_out) == 1) "station" else "stations",             # singular for exactly one
-         " running out.")                                                  # closing words
+         if (length(runs_out) == 1) "empty-soon station." else "empty-soon stations.")  # singular for exactly one
 }
 
 # One line saying how much of the picture comes from station history
@@ -502,14 +501,43 @@ availability_class <- function(bikes, th, busy) {
   result                                                                   # one class per station
 }
 
+# Where the thresholds came from: "measured YYYY-MM-DD" or "rule"
+threshold_origin <- function(th) {
+  if (identical(th$source, "measured"))                                    # measured by the weekly job
+    paste("measured", format(th$measured_on, "%Y-%m-%d")) else "rule"      # measured date or plain rule
+}
+
+# One-line note under the Operator buttons for the picked class (coming demand, 30 min ahead)
+# Input:  th — thresholds list; pick — "runs_out"/"ok"/"fills_up" or NULL (nothing picked)
+#         widened — TRUE when forecast-only stations use the red limit + 2 (High next slot)
+# Output: one character string
+operator_need_line <- function(th, pick, widened) {
+  origin <- threshold_origin(th)                                           # measured date or rule
+  if (is.null(pick)) {                                                     # nothing picked: explain the colours
+    return(paste0("All stations, coloured by where they'll be in 30 min \u00b7 ", origin))
+  }
+  red <- th$red_max                                                        # plain red limit
+  wide <- red + 2L                                                         # widened limit for forecast-only stations
+  body <- switch(pick,                                                     # wording per class
+    runs_out = paste0("Empty soon = ",
+                      if (red == 0) "0 bikes" else paste0(red, " or fewer bikes"),  # red limit of zero reads plainly
+                      " expected in 30 min",
+                      if (isTRUE(widened)) paste0(" (", wide, " or fewer where only the city forecast is used)") else "",
+                      " \u00b7 send bikes"),                                # what the operator does
+    ok = paste0("Balanced = ", red + 1L, "+ bikes",                         # first count above the red limit
+                if (isTRUE(widened)) paste0(" (", wide + 1L, "+ where only the city forecast is used)") else "",
+                " and 3+ free docks expected in 30 min \u00b7 no action"),   # 3+ docks = not full soon
+    fills_up = "Full soon = 2 or fewer free docks expected in 30 min \u00b7 collect bikes")  # fixed dock limit
+  paste0(body, " \u00b7 ", origin)                                         # add the source
+}
+
 # One-line legend text for the picked button: the bike counts that class covers
 # in force right now, and where the thresholds came from.
 # pick: "few" / "some" / "plenty" or NULL (NULL and "plenty" show the Plenty line)
 availability_legend <- function(city, th, busy, pick = NULL) {
   green_min <- if (isTRUE(busy)) th$green_min_busy else th$green_min_normal  # threshold in force right now
   when <- if (isTRUE(busy)) "now (busy hour)" else "now"                   # busy-hour wording
-  origin <- if (identical(th$source, "measured"))                          # where the numbers came from
-    paste("measured", format(th$measured_on, "%Y-%m-%d")) else "rule"      # measured date or plain rule
+  origin <- threshold_origin(th)                                           # where the numbers came from
   pick <- if (is.null(pick)) "plenty" else pick                            # nothing picked \u2192 Plenty line
   range_text <- switch(pick,                                               # wording for the picked class
     few = if (th$red_max == 0) "Few bikes = 0 bikes (or unknown)" else     # red limit of zero

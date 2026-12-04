@@ -180,9 +180,9 @@ cls_city <- function() {
 test_that("inventory line counts how many running-out stations the spare bikes cover", {
   cls <- cls_city()                                                        # target 10: r2 needs 10, r1 needs 10; spare f1 8 (after +2 expected 20 → spare uses current 18-10), k1 4
   expect_equal(cls$NEED, c("runs_out", "runs_out", "fills_up", "ok"))
-  expect_equal(inventory_line(cls), "Spare bikes can cover 1 of 2 stations running out.")  # 12 spare covers r2 (10) only
+  expect_equal(inventory_line(cls), "Spare bikes can cover 1 of 2 empty-soon stations.")  # 12 spare covers r2 (10) only
   one <- cls[c(2, 3), ]                                                    # one running out, plenty spare
-  expect_equal(inventory_line(one), "Spare bikes can cover 0 of 1 station running out.")   # 8 spare < 10 needed
+  expect_equal(inventory_line(one), "Spare bikes can cover 0 of 1 empty-soon station.")   # 8 spare < 10 needed
 })
 
 test_that("method note covers history, partial history and the no-history form", {
@@ -239,7 +239,7 @@ mk <- function() data.frame(STATION_NAME = c("a", "b"), LAT = c(1, 2), LNG = c(1
 test_that("operator_marker_frame keeps only the picked class and builds popups", {
   out <- operator_marker_frame(mk(), "runs_out")                           # pick running out
   expect_equal(nrow(out), 1L)                                              # one station left
-  expect_match(out$popup, "RUNS OUT SOON")                                 # class wording
+  expect_match(out$popup, "EMPTY SOON — send bikes here")                  # class wording
   expect_equal(out$marker_color, unname(NEED_COLOURS["runs_out"]))         # class colour
 })
 
@@ -252,4 +252,29 @@ test_that("operator_marker_frame is safe for a pick with no stations", {
   out <- operator_marker_frame(mk(), "fills_up")                           # no fills_up stations
   expect_equal(nrow(out), 0L)                                              # zero rows, no error
   expect_true(all(c("marker_color", "marker_radius", "popup") %in% names(out)))  # columns still present
+})
+
+# ── operator_need_line(): note under the Operator buttons ────────────────────
+test_that("operator note follows the picked button", {
+  rule <- list(red_max = 2L, green_min_normal = 6L, green_min_busy = 8L, source = "rule")  # rule thresholds
+  expect_equal(operator_need_line(rule, NULL, widened = FALSE),
+               "All stations, coloured by where they'll be in 30 min · rule")  # nothing picked
+  expect_equal(operator_need_line(rule, "runs_out", widened = FALSE),
+               "Empty soon = 2 or fewer bikes expected in 30 min · send bikes · rule")  # red limit
+  expect_equal(operator_need_line(rule, "runs_out", widened = TRUE),
+               paste0("Empty soon = 2 or fewer bikes expected in 30 min (4 or fewer where only ",
+                      "the city forecast is used) · send bikes · rule"))  # High next slot widens forecast stations
+  expect_equal(operator_need_line(rule, "ok", widened = FALSE),
+               "Balanced = 3+ bikes and 3+ free docks expected in 30 min · no action · rule")  # neither
+  expect_equal(operator_need_line(rule, "ok", widened = TRUE),
+               paste0("Balanced = 3+ bikes (5+ where only the city forecast is used) and 3+ free docks ",
+                      "expected in 30 min · no action · rule"))  # widened lower bound
+  expect_equal(operator_need_line(rule, "fills_up", widened = FALSE),
+               "Full soon = 2 or fewer free docks expected in 30 min · collect bikes · rule")  # dock limit
+  floor <- list(red_max = 0L, green_min_normal = 3L, green_min_busy = 3L,
+                source = "measured", measured_on = as.Date("2026-12-07"))  # measured at the clamp floors
+  expect_equal(operator_need_line(floor, "runs_out", widened = FALSE),
+               "Empty soon = 0 bikes expected in 30 min · send bikes · measured 2026-12-07")  # red limit 0
+  expect_equal(operator_need_line(floor, "ok", widened = FALSE),
+               "Balanced = 1+ bikes and 3+ free docks expected in 30 min · no action · measured 2026-12-07")
 })

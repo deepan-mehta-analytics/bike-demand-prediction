@@ -1015,7 +1015,7 @@ shinyServer(function(input, output, session) {
       )
     })
     tagList(tags$p(style = "font-size:11px; color:#333;",
-                   paste0("Target ", round(100 * operator_target()$target), "% full; stations running out soon first.")),
+                   paste0("Target ", round(100 * operator_target()$target), "% full; empty-soon stations first.")),
             items)
   })
 
@@ -1040,22 +1040,25 @@ shinyServer(function(input, output, session) {
       tags$div(class = "legend-row", tags$div(class = paste("legend-dot", dot)), tags$div(tags$strong(head), tail))
     }
     tagList(
-      row("dot-red", "Runs out soon", paste0(" — expected ≤ ", th$red_max, " bikes in 30 min", widened)),  # red limit
-      row("dot-green", "OK", ""),                                           # neither
-      row("dot-blue", "Fills up soon", " — ≤ 2 free docks in 30 min"),  # fixed dock limit
+      row("dot-red", "Empty soon", paste0(" — expected ≤ ", th$red_max, " bikes in 30 min", widened)),  # red limit
+      row("dot-green", "Balanced", " — no action"),                         # neither
+      row("dot-blue", "Full soon", " — ≤ 2 free docks in 30 min"),          # fixed dock limit
       tags$p(style = "font-size:11px; color:#333; margin:8px 0 0; font-style:italic;",
              "Assumes a van can reach any station in 30 minutes. Circle size reflects station capacity.")
     )
   })
 
-  # Empty-state message under the buttons
+  # Note for the picked button, plus an empty-state message under the buttons
   output$operator_need_note <- renderUI({
     pick <- selected_need()                                                 # picked class or NULL
     classified <- operator_classified()                                     # classified stations
-    if (is.null(pick) || nrow(classified) == 0) return(NULL)                # nothing to explain
-    if (sum(classified$NEED == pick) > 0) return(NULL)                      # something to show
-    words <- c(runs_out = "running out soon", ok = "OK", fills_up = "filling up soon")  # plain wording
-    tags$p(class = "filter-hint", style = "font-weight:600;", paste0("No stations ", words[[pick]], " right now."))
+    if (nrow(classified) == 0) return(NULL)                                 # no live stations: map pane says so
+    widened <- identical(as.character(operator_target()$level), "large") && any(classified$METHOD == "forecast")  # same rule as the key
+    line <- tags$p(class = "filter-hint", operator_need_line(operator_thresholds(), pick, widened))  # limits for the pick
+    if (is.null(pick) || sum(classified$NEED == pick) > 0) return(line)     # something to show
+    words <- c(runs_out = "empty soon", ok = "balanced", fills_up = "full soon")  # plain wording
+    tagList(line, tags$p(class = "filter-hint", style = "font-weight:600;",
+                         paste0("No stations ", words[[pick]], " right now.")))  # empty-state message
   })
 
   output$operator_sources <- renderUI({
