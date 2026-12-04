@@ -16,10 +16,10 @@ No transformations, cleaning, or feature engineering steps are applied at this s
 
 ### 1. `seoul_bike_sharing.csv`
 
-- Core dataset containing historical bike rental data
+- Core dataset containing historical bike rental data: the IBM capstone copy of the UCI Seoul Bike Sharing Demand data (8,465 hourly rows, 1 Dec 2017 – 30 Nov 2018; the full UCI release has 8,760)
 - Includes:
   - Date and time information
-  - Weather conditions (temperature, humidity, wind speed)
+  - Weather conditions (temperature, humidity, wind speed, visibility, dew point, solar radiation, rainfall, snowfall)
   - Holiday and seasonal indicators
   - Bike rental counts
 
@@ -27,7 +27,7 @@ No transformations, cleaning, or feature engineering steps are applied at this s
 
 ### 2. `selected_cities.csv`
 
-- List of cities used for API-based forecasting
+- The 6 cities used for API-based forecasting (Seoul, New York, London, Paris, Chicago, Washington DC) with latitude and longitude
 - Supports real-time prediction workflows
 - Used in conjunction with the OpenWeather API
 

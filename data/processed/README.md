@@ -20,7 +20,7 @@ These datasets are optimised for machine learning and downstream analytics.
 
 ### 1. `clean_bike_data.csv`
 
-- Cleaned version of the raw dataset
+- Cleaned version of the raw dataset (8,465 hourly rows, 1 Dec 2017 – 30 Nov 2018; seasons one-hot encoded)
 - Includes:
   - Parsed datetime features
   - Removed missing or inconsistent values
@@ -69,6 +69,5 @@ Raw Data → Cleaning → Feature Engineering → Model Dataset
 
 ## ⚠️ Notes
 
-- Files in this directory are **generated outputs**
-- Should not be manually edited
-- Regenerated through notebooks or pipeline scripts
+- `clean_bike_data.csv` is a **generated output** — regenerate it with the wrangling notebooks, never edit it by hand
+- `model.csv` is supplied by IBM and `feature_importance.csv` is copied from the ML repo — replace them from their sources, never edit them by hand
