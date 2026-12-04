@@ -537,7 +537,7 @@ shinyServer(function(input, output, session) {
   })
   output$city_compare_chart_modal <- renderPlot({                # modal must stay in sync with sidebar
     w <- forecast_window()                                        # read current window strings
-    build_compare_chart(cities_max_bike(), w$fmt_start, w$fmt_end)
+    enlarge_plot(build_compare_chart(cities_max_bike(), w$fmt_start, w$fmt_end))  # bigger text in the window
   })
   
   
@@ -746,9 +746,9 @@ shinyServer(function(input, output, session) {
   output$humidity_pred_chart <- renderPlot({ humidity_chart_obj() }) # sidebar humidity chart
 
   # Modal outputs — same reactive; guaranteed in sync with sidebar
-  output$temp_line_modal           <- renderPlot({ temp_chart_obj() })    # expanded temperature chart
-  output$bike_line_modal           <- renderPlot({ bike_chart_obj() })    # expanded bike demand chart
-  output$humidity_pred_chart_modal <- renderPlot({ humidity_chart_obj() }) # expanded humidity chart
+  output$temp_line_modal           <- renderPlot({ enlarge_plot(temp_chart_obj()) })    # expanded temperature chart
+  output$bike_line_modal           <- renderPlot({ enlarge_plot(bike_chart_obj()) })    # expanded bike demand chart
+  output$humidity_pred_chart_modal <- renderPlot({ enlarge_plot(humidity_chart_obj()) }) # expanded humidity chart
 
   # ── Reactive modal titles ─────────────────────────────────────────────────
   # Static paste() in showModal() evaluates once at click-time. Using renderUI
@@ -1082,7 +1082,7 @@ shinyServer(function(input, output, session) {
   output$operator_sources         <- renderUI(operator_sources_ui())        # card: take bikes from
   output$operator_sources_modal   <- renderUI(operator_sources_ui())        # expand window copy
   output$operator_demand_chart       <- renderPlot(operator_demand_plot())  # card: demand by slot
-  output$operator_demand_chart_modal <- renderPlot(operator_demand_plot())  # expand window copy, drawn larger
+  output$operator_demand_chart_modal <- renderPlot(enlarge_plot(operator_demand_plot()))  # expand window copy, bigger text
 
   # ── Expand windows for the Operator right pane (same look as the Live Map's) ──
   operator_expand <- function(button, title, body) {                        # one click handler per card
@@ -1534,7 +1534,7 @@ shinyServer(function(input, output, session) {
   })
 
   output$rider_timeline       <- renderPlot(rider_timeline_plot())         # card: ride planner
-  output$rider_timeline_modal <- renderPlot(rider_timeline_plot())         # expand window copy, drawn larger
+  output$rider_timeline_modal <- renderPlot(enlarge_plot(rider_timeline_plot()))  # expand window copy, bigger text
 
   # ── Expand window for the Ride Planner (same look as the other tabs) ──
   observeEvent(input$expand_rider_timeline, {                               # expand icon clicked

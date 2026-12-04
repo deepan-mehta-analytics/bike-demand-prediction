@@ -571,3 +571,31 @@ city_availability_summary <- function(stations, th, busy) {
              share_plenty = if (total == 0) 0 else sum(classes == "plenty") / total,  # 0 when no stations
              stringsAsFactors = FALSE)
 }
+
+# ── Expand windows: bigger chart text ────────────────────────────────────────
+
+# Copy of a ggplot with every fixed text size scaled up, for drawing in a large window.
+# The card's own plot is never changed (layers are copied, the theme is rebuilt).
+# Input:  p — a ggplot (anything else is returned unchanged); factor — size multiplier
+# Output: the enlarged ggplot
+enlarge_plot <- function(p, factor = 1.5) {
+  if (!ggplot2::is_ggplot(p)) return(p)                                    # not a ggplot: leave as is
+  th <- ggplot2::complete_theme(p$theme)                                   # every theme element filled in
+  for (name in names(th)) {                                                # walk each theme element
+    el <- th[[name]]                                                       # one element
+    if (inherits(el, "element_text") && is.numeric(el$size) && !inherits(el$size, "rel")) {  # fixed text size
+      el$size <- el$size * factor                                          # scale it up
+      th[[name]] <- el                                                     # put it back
+    }                                                                      # rel() sizes follow their scaled parent
+  }
+  p$theme <- th                                                            # new theme on the copy only
+  p$layers <- lapply(p$layers, function(layer) {                           # copy every layer
+    copy <- ggplot2::ggproto(NULL, layer)                                  # child object: edits never reach the card's layer
+    if (inherits(layer$geom, "GeomText") || inherits(layer$geom, "GeomLabel")) {  # value labels on the chart
+      base <- if (is.null(layer$aes_params$size)) 3.88 else layer$aes_params$size  # 3.88 = ggplot2's default label size
+      copy$aes_params$size <- base * factor                                # bigger labels in the window
+    }
+    copy                                                                   # the copied layer
+  })
+  p                                                                        # enlarged copy
+}
