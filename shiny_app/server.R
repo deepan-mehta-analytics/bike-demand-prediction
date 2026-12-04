@@ -1484,7 +1484,7 @@ shinyServer(function(input, output, session) {
 
   # ── Ride planner timeline (right pane) ────────────────────────────────────
 
-  output$rider_timeline <- renderPlot({                                    # demand / temperature / rain / wind rows
+  rider_timeline_plot <- reactive({                                       # chart object, shared by the card and its expand window
     df   <- rider_city_data()                                              # local-time slots
     pick <- rider_pick()                                                   # same rule as the card
     req(nrow(df) > 0)                                                      # wait for data
@@ -1531,6 +1531,21 @@ shinyServer(function(input, output, session) {
             strip.text = element_text(face = "bold", hjust = 0, size = 9),
             axis.text.x = element_text(angle = 30, hjust = 1, size = 8),
             panel.grid.minor = element_blank())
+  })
+
+  output$rider_timeline       <- renderPlot(rider_timeline_plot())         # card: ride planner
+  output$rider_timeline_modal <- renderPlot(rider_timeline_plot())         # expand window copy, drawn larger
+
+  # ── Expand window for the Ride Planner (same look as the other tabs) ──
+  observeEvent(input$expand_rider_timeline, {                               # expand icon clicked
+    showModal(modalDialog(
+      title     = paste0("Ride Planner — Next 24 h — ", input$rider_city),  # card title + city
+      tags$div(class = "modal-chart-body",
+               plotOutput("rider_timeline_modal", height = "620px")),      # taller than the 520px card
+      footer    = modalButton("Close"),                                     # close button
+      size      = "l",                                                      # large window
+      easyClose = TRUE                                                      # click outside or Esc to close
+    ))
   })
 
 

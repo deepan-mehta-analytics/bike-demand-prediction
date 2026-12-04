@@ -710,7 +710,8 @@ shinyUI(
                # ════════════════════════════════════════════════════════════════
                tags$div(class = "dash-right",
                         tags$div(class = "chart-card",                                    # ride planner timeline
-                                 tags$div(class = "chart-header", tags$span("Ride Planner — Next 24 h")),
+                                 tags$div(class = "chart-header", tags$span("Ride Planner — Next 24 h"),
+                                          actionButton("expand_rider_timeline", "", class = "btn-expand", icon("fullscreen", lib = "glyphicon"), title = "Expand chart")),  # expand icon opens a large window
                                  plotOutput("rider_timeline", height = "520px")
                         )
                )  # end dash-right (Rider)
