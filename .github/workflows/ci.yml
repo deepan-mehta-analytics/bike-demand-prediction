@@ -276,6 +276,7 @@ jobs:
 
     env:
       CHROMOTE_CHROME: /usr/bin/chromium-browser           # explicit path — chromote auto-detect misses apt package
+      NOT_CRAN: "true"                                     # AppDriver$new() calls skip_on_cran(); without this every AppDriver test silently skips
       # Note: --no-sandbox and --disable-dev-shm-usage are added automatically by
       # chromote when CI=true (GitHub Actions sets this env var). No extra args needed.
 
@@ -344,7 +345,7 @@ jobs:
           # Same runner as the testthat job (tests/testthat.R discovers all test-*.R files).
           # With Chromium installed + CHROMOTE_CHROME set, the skip guards in
           # test-shinytest2-golden-path.R don't fire — the 4 AppDriver tests run.
-          Rscript tests/testthat.R                          # 4 AppDriver tests expected to run
+          Rscript tests/testthat.R                          # 6 AppDriver tests expected to run (check the log: SKIP must not list golden-path)
 
   # ── Runner pin guard ────────────────────────────────────────────────────
   # ubuntu-latest moved from 24.04 to 26.04 in Oct-Nov 2026 and broke an R

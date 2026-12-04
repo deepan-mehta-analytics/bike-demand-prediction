@@ -5,6 +5,12 @@
 # the dedicated shinytest2 CI job installs Chromium so guards don't fire there.
 
 library(testthat)                                                       # testing framework
+library(rprojroot)                                                      # repo-root resolution for the working directory
+
+# testthat runs each file from tests/testthat/, so set shiny_app/ here
+# (as every other test file does); without it Guard 3 never finds model.csv
+# and the whole file silently skips, in CI too.
+setwd(file.path(find_root(is_git_root), "shiny_app"))                   # match the Shiny app's working dir
 
 # ── Guard 1: package availability ────────────────────────────────────────────
 skip_if_not_installed("shinytest2")                                     # silently skip if shinytest2 not in renv
