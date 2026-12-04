@@ -4,14 +4,14 @@
 
 ## ⚡ Quick Summary
 
-This project started as an **IBM Applied Data Science Capstone submission** — Seoul ridership data, six regression models, a graded R notebook. It didn't stop there. Across eight shipped versions it grew, one deliberate engineering layer at a time, into a production-grade, full-stack predictive analytics system. The capstone scaffold is still in the repo. The system that grew around it is what a recruiter should read.
+This project started as an **IBM Applied Data Science Capstone submission** — Seoul ridership data, six regression models, a graded R notebook. It didn't stop there. Across nine shipped versions it grew, one deliberate engineering layer at a time, into a production-grade, full-stack predictive analytics system. The capstone scaffold is still in the repo. The system that grew around it is what a recruiter should read.
 
-**What it became — across eight shipped versions**
+**What it became — across nine shipped versions**
 
 - **R modelling pipeline** — six regression classes benchmarked on a chronological 80/20 split (OLS → Ridge → Lasso → Elastic Net → Random Forest); best result **R² 0.730 / RMSE 333.89 bikes/hr**, a 39% gain over baseline; per-city RF models for all six cities, including Paris (Vélib' Métropole, RMSE 25.18) and Chicago (Divvy, RMSE 237.87), scored on a truly time-ordered hold-out since ML v4.5.2 and size-capped since ML v4.5.1 so all six fit in one 512 MiB Cloud Run instance.
 - **Python FastAPI inference service** — per-city RF models served via a `/predict` endpoint on GCP Cloud Run, fed by live OpenWeather 5-day forecasts; full Shiny + FastAPI stack runs locally via Docker Compose.
-- **Bikecast Shiny dashboard** — Leaflet map with colour-coded demand markers and a Low / Medium / High demand selector (pick a level to see where and when demand is at it over the next 24 h); city drill-down with GBFS live station data; Operator tab (fleet alerts plus a rebalancing planner that suggests which stations to move bikes between), Rider tab (best time to ride that skips night and rain, plus a ride-planner timeline), GCP Stream tab (BigQuery station snapshots from the live Cloud Run poller, with a LIVE / DELAYED / STOPPED feed-health check; restarted 2026-11-27 behind hard cost limits after a June–November zero-cost pause), and per-city Feed Health panel. Since v1.8.0 the forecasts use each city's local time and the real rain forecast.
-- **CI-enforced test suite** — 126 tests / 218 assertions across 15 test files (122/214 unit via `testthat`; 4/4 AppDriver via `shinytest2`), HTTP layer stubbed via `mockery`, enforced across two CI jobs on every push.
+- **Bikecast Shiny dashboard** — Leaflet map with colour-coded demand markers; city drill-down with GBFS live station data and **Few bikes / Some / Plenty** buttons that filter stations by bikes available (thresholds measured weekly from the live feed, or a capacity rule); Operator tab (fleet alerts, **Empty soon / Balanced / Full soon** buttons that classify every station by where it will be in 30 minutes from its own measured usual change, plus a rebalancing planner that suggests which stations to move bikes between), Rider tab (best time to ride that skips night and rain, plus a ride-planner timeline), GCP Stream tab (BigQuery station snapshots from the live Cloud Run poller, with a LIVE / DELAYED / STOPPED feed-health check; restarted 2026-11-27 behind hard cost limits after a June–November zero-cost pause), and per-city Feed Health panel. Since v1.8.0 the forecasts use each city's local time and the real rain forecast; since v1.9.0 every right-pane card opens in a large expand window.
+- **CI-enforced test suite** — 170 tests / 365 assertions across 17 test files (164/356 unit via `testthat`; 6/9 AppDriver via `shinytest2`), HTTP layer stubbed via `mockery`, enforced across two CI jobs on every push.
 
 **Engineering choices that signal the skills**
 
@@ -47,6 +47,7 @@ Knowing when *not* to reach for the managed service — and justifying the switc
 ![Status](https://img.shields.io/badge/v1.6-Released-success?style=for-the-badge)
 ![Status](https://img.shields.io/badge/v1.7-Released-success?style=for-the-badge)
 ![Status](https://img.shields.io/badge/v1.8-Released-success?style=for-the-badge)
+![Status](https://img.shields.io/badge/v1.9-Released-success?style=for-the-badge)
 ![API](https://img.shields.io/badge/API-OpenWeather-blue?style=for-the-badge)
 ![IBM](https://img.shields.io/badge/IBM-Data%20Analytics%20Capstone-054ADA?style=for-the-badge&logo=ibm&logoColor=white)
 
@@ -73,11 +74,12 @@ Knowing when *not* to reach for the managed service — and justifying the switc
 | Visualisation | ggplot2, Leaflet (R) · matplotlib, seaborn, plotly (Py) | Statistical plots and interactive maps |
 | API integration | httr (R) · requests (Py) | OpenWeather forecast fetch + GBFS live station feeds |
 | Live station data | GBFS v2 (NYC / Washington DC / Paris / Chicago) · TfL BikePoint API (London) · Seoul Open API | Real-time available bikes per station |
+| Station availability calibration *(v1.9)* | BigQuery `availability_thresholds` + `station_drain_rates` (written weekly by the ML repo's calibration job) · bigrquery | Few / Some / Plenty thresholds per city and each station's usual 30-minute change by hour; falls back to a capacity rule when a city has no history |
 | Dashboard | R Shiny, shinythemes (Yeti), shinyjs | Live Bikecast 24-hr demand web app |
 | ML inference service *(v1.1)* | Python FastAPI + scikit-learn RF | `/predict` endpoint; per-city RF models (6 cities) |
 | Streaming pipeline *(v1.2; reactivated v1.6.0; paused June–November 2026; live again 2026-11-27 with hard cost limits)* | Cloud Run GBFS poller · Cloud Scheduler · BigQuery · bigrquery | GBFS → 5-min windowed station aggregations → Shiny GCP Stream tab |
 | Containerisation *(v1.1)* | Docker · Docker Compose · GCP Cloud Run | Reproducible local + cloud deployment |
-| Testing & CI *(v1.5; extended v1.7, v1.8)* | testthat 3.x · shinytest2 · mockery · GitHub Actions | 218 assertions across 15 test files (126 tests: 122 unit + 4 AppDriver); 6-job CI gate on every push and PR (incl. a runner pin guard), runners pinned to `ubuntu-26.04` (moved from 24.04 after a green trial, 2026-11-27) |
+| Testing & CI *(v1.5; extended v1.7, v1.8, v1.9)* | testthat 3.x · shinytest2 · mockery · GitHub Actions | 365 assertions across 17 test files (170 tests: 164 unit + 6 AppDriver); 6-job CI gate on every push and PR (incl. a runner pin guard), runners pinned to `ubuntu-26.04` (moved from 24.04 after a green trial, 2026-11-27) |
 | Development | RStudio, JupyterLab | Notebook authoring and Shiny development |
 
 ---
@@ -150,6 +152,7 @@ The original answer was Apache Beam / Dataflow: a managed streaming service with
 │  OpenWeather API ────────►   ui.R + server.R + model_prediction.R │
 │  GBFS / TfL feeds ───────►   gbfs_client.R → station markers      │
 │  Leaflet map, demand bands, city drill-down, expand-to-modal     │
+│  Find a Bike: Few bikes / Some / Plenty station filter (v1.9)    │
 └──────────────────────────┬───────────────────────────────────────┘
                            │
 ┌──────────────────────────▼───────────────────────────────────────┐
@@ -161,7 +164,10 @@ The original answer was Apache Beam / Dataflow: a managed streaming service with
 │  Python FastAPI /predict  ◄────── BigQuery station_snapshots     │
 │         │                                                        │
 │         ▼                                                        │
+│  BigQuery availability_thresholds + station_drain_rates          │
+│        ▲ weekly ML calibration job (7 days of snapshots)         │
 │  Shiny UC1 Operator tab   — alerts + suggested rebalancing moves │
+│                             + Empty soon / Balanced / Full soon  │
 │  Shiny UC2 Rider tab      — best time (dry, daytime) + planner   │
 └──────────────────────────────────────────────────────────────────┘
 ```
@@ -207,22 +213,19 @@ This separation reflects real-world machine learning workflows, where experiment
 
 > 💡 Right-click any screenshot → **Open image in new tab** to view full size.
 
-### 🌍 Global Demand Overview
-![Overview Map](results/screenshots/dashboard_overview.png)
+### 🗺️ Live Map — Find a Bike (Paris)
+![Live Map with Few bikes / Some / Plenty station filter](results/screenshots/live_map_find_a_bike.jpg)
 
-### 🔍 City Drill-Down
-![City Drilldown](results/screenshots/city_drilldown.png)
+### 🚚 Operator — Coming-Demand Rebalancing (London)
+![Operator tab with Empty soon / Balanced / Full soon buttons and the rebalancing planner](results/screenshots/operator_rebalancing.jpg)
 
-### 📈 Temperature Trend
-![Temperature Trend](results/screenshots/temperature_trend.png)
+### 🚲 Rider — Best Time and Ride Planner (London)
+![Rider tab with demand score, best time to ride and the ride planner](results/screenshots/rider_planner.jpg)
 
-### 🚲 Bike Demand Forecast — Next 24 Hours
-![Demand Forecast](results/screenshots/bike_demand_next_24_hrs.png)
+### 📡 GCP Stream — Live Feed Health (New York)
+![GCP Stream tab with the live BigQuery feed and feed health](results/screenshots/gcp_stream_feed_health.jpg)
 
-### 💧 Humidity vs Demand Correlation
-![Humidity](results/screenshots/humidity_vs_demand.png)
-
-> Screenshots show the v1.7 layout. In v1.8.0 the humidity chart was replaced by **What Drives Demand** (each city's top model factors), and the Operator, Rider and GCP Stream tabs gained right-hand panes.
+> Screenshots taken from the v1.9.0 app on 2026-12-04 with live data. Every right-pane card has an expand icon that opens it in a large window.
 
 ---
 
@@ -292,12 +295,11 @@ bike-demand-prediction/
 │   │   ├── my_trained_model.csv                # Model comparison table — all 6 evaluated models
 │   │   ├── my_trained_model.rds                # Serialised Random Forest model object (R binary)
 │   │   └── final_bike_demand_model.pkl         # Serialised Random Forest model object (Python/joblib)
-│   └── screenshots/
-│       ├── dashboard_overview.png
-│       ├── city_drilldown.png
-│       ├── temperature_trend.png
-│       ├── bike_demand_next_24_hrs.png
-│       └── humidity_vs_demand.png
+│   └── screenshots/                            # v1.9.0 app, one per tab
+│       ├── live_map_find_a_bike.jpg
+│       ├── operator_rebalancing.jpg
+│       ├── rider_planner.jpg
+│       └── gcp_stream_feed_health.jpg
 │
 ├── config/                                     # ── Phase 7 configuration
 │   ├── cities.yaml                             # GBFS URLs, BigQuery datasets, timezones per city
@@ -307,32 +309,34 @@ bike-demand-prediction/
 │   ├── ui.R
 │   ├── server.R
 │   ├── model_prediction.R
-│   ├── server_helpers.R                        # Pure helpers: footer/subtitles, demand selector, % of peak, rebalancing moves, best ride slot, feed health
+│   ├── server_helpers.R                        # Pure helpers: footer/subtitles, % of peak, availability + coming-demand classes, rebalancing moves, best ride slot, feed health, expand-window charts
 │   ├── gbfs_client.R                           # Live GBFS / TfL station data client (Phase 7B)
-│   └── bigquery_client.R                       # BigQuery auth + trend / latest-snapshot / feed-health queries (Phase 7F; feed health v1.8.0)
+│   └── bigquery_client.R                       # BigQuery auth + trend / latest-snapshot / feed-health queries (Phase 7F; feed health v1.8.0) + availability tables (v1.9.0)
 │
 ├── Dockerfile.shiny                            # Containerises R Shiny app (rocker/shiny:4.4.3 + renv)
 ├── docker-compose.yml                          # Orchestrates Shiny + FastAPI services locally
 │
-├── tests/                                      # ── test suites (126 tests, 218 assertions, CI-enforced)
+├── tests/                                      # ── test suites (170 tests, 365 assertions, CI-enforced)
 │   ├── testthat.R                              # Local run entrypoint: setwd(shiny_app/), test_dir()
 │   └── testthat/
 │       ├── helper-workdir.R                    # Sets cwd to shiny_app/ via rprojroot before each test file
-│       ├── test-shinytest2-golden-path.R       # 4 AppDriver tests (v1.7.0) — demo-mode boot, city selector reactive, city count, Leaflet map; skip guard fires without Chrome
+│       ├── test-shinytest2-golden-path.R       # 6 AppDriver tests (v1.7.0; 2 added v1.9.0) — demo-mode boot, city selector reactive, city count, Leaflet map, Plenty filter, Empty soon filter; skip guard fires without Chrome
 │       ├── test-model-prediction.R             # 22 test_that blocks (31 assertions) — model.csv linear regressor, demo generator, C4 quantile thresholds, WIND_SPEED schema
 │       ├── test-data-source-footer.R           # 9 test_that blocks (16 assertions) — B3 reactive footer + chart subtitle helpers
 │       ├── test-operator-alert.R               # 9 test_that blocks — C5 operator alert level (zero-bike % thresholds + data-quality variant)
 │       ├── test-build-bike-chart.R             # 4 test_that blocks — C1 engine indicator subtitle (build_engine_subtitle_line)
 │       ├── test-stat-card.R                    # 4 test_that blocks — C3 derived stat-card counts (count_unique_cities, FORECAST_HOURS_CONSTANT)
 │       ├── test-download-handler.R             # 6 test_that blocks (10 assertions) — C6 CSV filename + header block
-│       ├── test-demand-filter.R                # 9 test_that blocks (13 assertions) — demand selector: current-slot level, pick/clear, slot popups (2026-11-27)
+│       ├── test-demand-filter.R                # 5 test_that blocks (5 assertions) — current-slot level, pick / switch / clear for the filter buttons
 │       ├── test-local-time-rain.R              # 8 test_that blocks (18 assertions) — city-local time + rain parsing for model inputs (v1.8.0)
-│       ├── test-compare-metrics.R              # 6 test_that blocks (9 assertions) — % of peak, city keys, top factors (v1.8.0)
-│       ├── test-operator-moves.R               # 9 test_that blocks (20 assertions) — target fill, distance, suggested moves (v1.8.0)
+│       ├── test-compare-metrics.R              # 6 test_that blocks (11 assertions) — % of peak (incl. one peak for many slots), city keys, top factors (v1.8.0)
+│       ├── test-operator-moves.R               # 33 test_that blocks (80 assertions) — target fill, distance, suggested moves (v1.8.0); coming-demand classes, map markers, button notes (v1.9.0)
+│       ├── test-availability.R                 # 9 test_that blocks (48 assertions) — capacity rule, measured thresholds, Few / Some / Plenty classes, button notes (v1.9.0)
+│       ├── test-enlarge-plot.R                 # 3 test_that blocks (8 assertions) — bigger text in expand windows, card plot untouched (v1.9.0)
 │       ├── test-ride-slot.R                    # 10 test_that blocks (18 assertions) — best time to ride, skip summary, wind words (v1.8.0)
 │       ├── test-feed-health.R                  # 6 test_that blocks (20 assertions) — LIVE / DELAYED / STOPPED, city drop flag (v1.8.0)
 │       ├── test-gbfs-client.R                  # 16 test_that blocks (38 assertions) — GBFS/TfL parsers; mockery-stubbed HTTP
-│       └── test-bigquery-client.R              # 4 test_that blocks (4 assertions) — BQ city slug lookup tables
+│       └── test-bigquery-client.R              # 14 test_that blocks (36 assertions) — BQ city slug lookups; availability-table readers with safe fallback (v1.9.0)
 │
 └── .gitignore
 ```
@@ -428,11 +432,11 @@ A professional three-column dashboard built on the **Yeti Bootswatch** theme.
 **Features (v1.0):**
 - Live 24-hour forecast via OpenWeather API (8 × 3-hour slots)
 - Interactive Leaflet map with colour-coded demand markers
-- Demand selector buttons (Low / Medium / High) — pick one level to see where and when demand reaches it; click again to show all *(fixed 2026-11-27: the original toggles never changed the map)*
+- Demand selector buttons (Low / Medium / High) — pick one level to see where and when demand reaches it; click again to show all *(fixed 2026-11-27; replaced in v1.9.0 by the Few bikes / Some / Plenty station filter)*
 - City drill-down with three charts — all click-to-inspect
 - Expand-to-modal on every chart for full-screen view
 - City comparison bar chart + summary table in the global overview
-- **Live GBFS station markers** — city drill-down shows individual stations coloured by current available bike count (green ≥ 5 / yellow 1–4 / red 0); popups show station name, bikes available, free docks, and capacity *(Phase 7B)*
+- **Live GBFS station markers** — city drill-down shows individual stations coloured by current available bike count (green ≥ 5 / yellow 1–4 / red 0 until v1.9.0, now Few bikes / Some / Plenty against per-city thresholds); popups show station name, bikes available, free docks, and capacity *(Phase 7B)*
 
 **Features (v1.1 — shipped):**
 - **FastAPI prediction engine** — per-city RF models replace the linear model.csv fallback; `USE_FASTAPI` env var switches engines *(Phase 7C ✅)*
@@ -476,6 +480,12 @@ A professional three-column dashboard built on the **Yeti Bootswatch** theme.
 - **Rider best time + ride planner** — best time skips night (22:00–06:00) and wet slots (> 0.2 mm or a 50%+ chance), then picks the quietest, lighter wind breaking ties; a timeline of demand, temperature, rain and wind shares the same rule
 - **GCP Stream feed health** — LIVE (≤ 15 min) / DELAYED (≤ 60 min) / STOPPED from the newest BigQuery window, windows received out of 24 in 2 h, per-city station-count drop flag; header badge follows the status; pipeline explainer corrected (Cloud Run poller, not Dataflow)
 - **CI on `ubuntu-26.04`** — after a green trial run; system Abseil for `s2`, PPM URL from the runner's codename
+
+**Features (v1.9.0 — shipped):**
+- **Find a Bike (Live Map)** — Few bikes / Some / Plenty buttons filter a city's stations by bikes available now; one pick at a time, click again to show all. Thresholds come from the weekly calibration in BigQuery (`availability_thresholds`, measured from 7 days of the live feed), or a capacity rule (red ≤ 2 bikes; green from a quarter of the city's median dock count, at least 5; +2 in busy hours) when a city has no history. The note under the buttons states the bike counts the picked class covers and where the numbers came from. In the All view each city is coloured by its share of Plenty stations. A picked city opens one zoom level further out
+- **Coming-demand rebalancing (Operator)** — Empty soon / Balanced / Full soon buttons classify every station by where it will be in 30 minutes: its bikes now plus its usual change for this local hour (`station_drain_rates`), or the city forecast where a station has no history (the empty limit widens by 2 before a High slot). Empty soon = send bikes, Full soon (≤ 2 free docks, counted from the docks the feed reports free so broken docks are left out) = collect bikes. The map, key, note, popups and Suggested Moves all use the same classes and the 40 / 50 / 60% target fill
+- **Expand windows** — every right-pane card on the Operator and Rider tabs opens in a large window, like the Live Map charts; charts in any expand window are redrawn with 1.5× text
+- **Fix** — the Operator's demand-by-slot bars were all drawn at the first slot's height (`pct_of_peak()` returned one value for a single peak); each bar now shows its own share of the day's peak
 
 **Demand bands:**
 
@@ -592,7 +602,7 @@ Restart the Shiny app to pick up the new key. This is a runtime config change �
 
 ## 🧪 Tests
 
-The **testthat suite** (v1.5.0, extended through v1.6.0 Sprint 3, the 2026-11-27 demand selector and the v1.8.0 panes) covers **122 tests / 214 assertions** across fourteen test files, enforced by the `testthat` CI job on every push. A dedicated **shinytest2 AppDriver suite** (v1.7.0) adds 4 browser-level integration tests covering demo-mode boot, reactive chain, city count, and Leaflet map render — run in a separate `shinytest2` CI job with Chromium.
+The **testthat suite** (v1.5.0, extended through v1.6.0 Sprint 3, the 2026-11-27 demand selector, the v1.8.0 panes and the v1.9.0 filters) covers **164 tests / 356 assertions** across sixteen test files, enforced by the `testthat` CI job on every push. A dedicated **shinytest2 AppDriver suite** (v1.7.0, extended v1.9.0) adds 6 browser-level integration tests covering demo-mode boot, reactive chain, city count, Leaflet map render, and the Plenty and Empty soon filters — run in a separate `shinytest2` CI job with Chromium.
 
 **Manual verification (current):**
 - **Chronological 80/20 train/test split** — time-aware holdout prevents data leakage by design
@@ -603,16 +613,16 @@ The **testthat suite** (v1.5.0, extended through v1.6.0 Sprint 3, the 2026-11-27
 ```r
 # Run from repo root (unit tests only — shinytest2 skips without Chrome):
 Rscript tests/testthat.R
-# Expected last line: [ FAIL 0 | WARN 0 | SKIP 1 | PASS 214 ]   (the AppDriver file skips as one)
+# Expected last line: [ FAIL 0 | WARN 0 | SKIP 1 | PASS 356 ]   (the AppDriver file skips as one)
 
 # Run shinytest2 AppDriver tests (requires Chrome/Chromium):
 CHROMOTE_CHROME=/usr/bin/chromium-browser Rscript tests/testthat.R
-# Expected last line: [ FAIL 0 | WARN 0 | SKIP 0 | PASS 218 ]
+# Expected last line: [ FAIL 0 | WARN 0 | SKIP 0 | PASS 365 ]
 ```
 
 | Module | Tests | Assertions | Status | Covers |
 |--------|-------|------------|--------|--------|
-| `test-shinytest2-golden-path.R` | 4 | 4 | ✅ Shipped (v1.7.0) | AppDriver: demo-mode boot, city selector reactive chain, demo city count, Leaflet map render |
+| `test-shinytest2-golden-path.R` | 6 | 9 | ✅ Shipped (v1.7.0; +2 v1.9.0) | AppDriver: demo-mode boot, city selector reactive chain, demo city count, Leaflet map render, Plenty filter, Empty soon filter |
 | `test-model-prediction.R` | 22 | 31 | ✅ Shipped | `safe_val`, `calculate_bike_prediction_level`, `load_saved_model`, `predict_bike_demand`, `generate_demo_weather_data`, WIND_SPEED schema, C4 quantile thresholds |
 | `test-data-source-footer.R` | 9 | 16 | ✅ Shipped | `build_data_source_footer()`, `build_data_source_subtitle_line()` — B3 reactive footer helpers |
 | `test-operator-alert.R` | 9 | 9 | ✅ Shipped | `compute_operator_alert_level()` — C5 zero-bike % thresholds + data-quality variant |
@@ -620,13 +630,15 @@ CHROMOTE_CHROME=/usr/bin/chromium-browser Rscript tests/testthat.R
 | `test-stat-card.R` | 4 | 4 | ✅ Shipped | `count_unique_cities()`, `FORECAST_HOURS_CONSTANT` — C3 derived stat-card counts |
 | `test-download-handler.R` | 6 | 10 | ✅ Shipped | `build_csv_filename()`, `build_csv_header_block()` — C6 CSV metadata |
 | `test-gbfs-client.R` | 16 | 38 | ✅ Shipped | `%\|\|%`, `EMPTY_STATIONS_SCHEMA`, parsers, `get_city_live_stations` (HTTP-mocked via `mockery`) |
-| `test-bigquery-client.R` | 4 | 4 | ✅ Shipped | `BQ_CITY_SLUG_TO_NAME` / `BQ_CITY_NAME_TO_SLUG` lookup tables |
-| `test-demand-filter.R` | 9 | 13 | ✅ Shipped (2026-11-27) | `current_slot_level()`, `next_selected_level()` |
+| `test-bigquery-client.R` | 14 | 36 | ✅ Shipped (extended v1.9.0) | `BQ_CITY_SLUG_TO_NAME` / `BQ_CITY_NAME_TO_SLUG` lookup tables; `query_availability_thresholds()`, `query_station_drain_rates()` typed zero-row fallbacks and id handling |
+| `test-demand-filter.R` | 5 | 5 | ✅ Shipped (2026-11-27) | `current_slot_level()`, `next_selected_level()` (pick / switch / clear, used by both v1.9.0 button rows) |
 | `test-local-time-rain.R` | 8 | 18 | ✅ Shipped (v1.8.0) | `CITY_TIMEZONES`, local hour/date/season incl. summer time, `rain_from_slot()`, demo data in local time with rain |
-| `test-compare-metrics.R` | 6 | 9 | ✅ Shipped (v1.8.0) | `pct_of_peak()`, `feature_label()`, `city_feature_key()`, `top_features()`, shipped importance table covers six cities |
-| `test-operator-moves.R` | 9 | 20 | ✅ Shipped (v1.8.0) | `target_fill()`, `haversine_km()`, `suggest_moves()` (each source used once, partial moves) |
+| `test-compare-metrics.R` | 6 | 11 | ✅ Shipped (v1.8.0) | `pct_of_peak()` (incl. one peak for many slots, v1.9.0), `feature_label()`, `city_feature_key()`, `top_features()`, shipped importance table covers six cities |
+| `test-operator-moves.R` | 33 | 80 | ✅ Shipped (v1.8.0; extended v1.9.0) | `target_fill()`, `haversine_km()`, `suggest_moves()` (each source used once, partial moves); `operator_classes()` (free docks from the feed, zero capacity as unknown), `operator_marker_frame()`, `inventory_line()`, `method_note()`, `operator_need_line()` |
 | `test-ride-slot.R` | 10 | 18 | ✅ Shipped (v1.8.0) | `best_ride_slot()` (night, rain, wind tie-break, all wet), `ride_skip_summary()`, `wind_word()` |
 | `test-feed-health.R` | 6 | 20 | ✅ Shipped (v1.8.0) | `feed_health()` status thresholds and city drop flag, `feed_status_colour()` |
+| `test-availability.R` | 9 | 48 | ✅ Shipped (v1.9.0) | `rule_c_thresholds()`, `resolve_thresholds()`, `availability_class()`, `availability_legend()` (per picked button), `city_availability_summary()` |
+| `test-enlarge-plot.R` | 3 | 8 | ✅ Shipped (v1.9.0) | `enlarge_plot()` — bigger text in expand windows; the card plot is left untouched |
 
 ---
 
@@ -643,7 +655,7 @@ The dashboard ships with a production-grade infrastructure layer built across v1
 | **BigQuery 7-day TTL** | Station-snapshot partitions expire after 604,800 s — data retention is cost-bounded by design |
 | **Per-city RF models** | 6 independent Random Forest models trained on city-native data; served via FastAPI on Cloud Run (RMSE on each city's newest 20% of hours: Seoul 1,638, NYC 662, London 313, Chicago 238, DC 123, Paris 25.2 bikes/hr — ML v4.5.2); size-capped and stored compressed (38 MB for six) so all fit in one 512 MiB instance, with a CI size gate |
 | **6-job CI pipeline** | `python-check` → `r-check` → `testthat` → `shinytest2` → `docker-compose-build`, plus `runner-pin-guard` (fails on any `*-latest` runner); `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24` at workflow level |
-| **shinytest2 AppDriver suite** | 4 `AppDriver` browser-level tests (v1.7.0): demo-mode boot, city-selector reactive chain, 6-city demo count, Leaflet map render — runs in CI with Chromium, auto-skips without it |
+| **shinytest2 AppDriver suite** | 6 `AppDriver` browser-level tests (v1.7.0; 2 added v1.9.0): demo-mode boot, city-selector reactive chain, 6-city demo count, Leaflet map render, Live Map Plenty filter, Operator Empty soon filter — runs in CI with Chromium, auto-skips without it |
 | **GCP cost monitoring** | Daily Cloud Run cost-audit with Slack and email alerts (also alerts when the station feed stops); registry cleanup policy (keep-recent-5); billing budget alerts at ₹250/₹500/₹1,000; kill-switch chain verified end-to-end |
 | **Reproducible Docker image** | GHCR-published `Dockerfile.shiny`; `renv.lock` pins all 211 R packages; renv cache shared across 3 CI jobs |
 
@@ -683,11 +695,15 @@ The capstone presentation covers the full pipeline from data collection through 
 - **IBM model scored on Track 2 test set** — RMSE 342.60, R² 0.6723; see IBM Deployed Model section for full comparison
 - **Paris RMSE (25.18 post-v4.5.2; 20.59 post-v4.5.1; 20.51 post-v4.3.0; was 23.30 in v1.4.0 baseline) uses normalised MEAN scale** — Vélib' source data reports individual station averages (~50–500 bikes/hr), not city-wide summed volume; value is correct relative to the training data distribution. The v4.3.0 refresh applied a timezone fix (Paris-local wall-clock alignment) plus a 2022 source-export drop (data-quality gate; reversible)
 - **OpenWeather free tier** — new API keys take up to 2 hours to activate and calls are rate-limited; a budget choice for this demo. Production option: a paid OpenWeather plan for higher call limits at scale
-- **Full reactive coverage not yet implemented** — `server.R` and `ui.R` reactive flows have a golden-path `shinytest2` AppDriver suite (v1.7.0: 4 tests — demo boot, city selector, city count, Leaflet map). Full multi-city, multi-tab coverage is the next testing layer (see Production Readiness — scaling path)
+- **Full reactive coverage not yet implemented** — `server.R` and `ui.R` reactive flows have a golden-path `shinytest2` AppDriver suite (6 tests — demo boot, city selector, city count, Leaflet map, and the v1.9.0 Plenty and Empty soon filters). Full multi-city, multi-tab coverage is the next testing layer (see Production Readiness — scaling path)
 - **Seoul live-station coverage is sample-key-only by default** — `shiny_app/gbfs_client.R::parse_seoul_openapi()` ships and runs on Seoul Open API's public `"sample"` key, returning 5 real stations near Mapo-gu (verified in commit `8682242`). Full ~1,471-station coverage is a `.Renviron` upgrade (`SEOUL_API_KEY=<registered_key>`) documented under "Optional — Seoul full-coverage upgrade" in How to Run — it is not a code release or backlog feature
 - **`USE_FASTAPI` is env-var controlled** — no in-app toggle (by design for Docker simplicity); flip via `USE_FASTAPI=true` to switch from the local `model.csv` linear fallback to the FastAPI per-city RF prediction service
 - **GCP Stream tab requires service-account credentials** — `GOOGLE_APPLICATION_CREDENTIALS` env var must point to a GCP service-account JSON with BigQuery Job User + Data Viewer roles; tab gracefully shows 3-step setup instructions when not set, so the rest of the app is unaffected
-- **Rebalancing moves use a city-level forecast** — the target fill (40 / 50 / 60%) follows the city's next-slot demand, not a per-station forecast; station-level time-to-empty forecasting is the production path (Roadmap)
+- **Rebalancing target fill is city-level** — since v1.9.0 each station's 30-minute outlook uses its own measured usual change, but the target fill (40 / 50 / 60%) still follows the city's next-slot demand; a per-station demand forecast is the production path (Roadmap)
+- **Usual change is an average** — the measured 30-minute change per station and hour comes from the last 7 days of snapshots (the BigQuery table keeps 7 days), so one-off events (a concert, a closed road, a public holiday) are not in it
+- **Measured thresholds sit at their floors for now** — the first calibration runs (5 days of December data) measured red 0 / green 3 bikes for all four polled cities, the lowest values the job allows; the numbers are real and will move as more history builds up
+- **Paris and Seoul use the capacity rule** — their stations are not polled into BigQuery, so they have no measured thresholds or usual change; the Operator falls back to the city forecast for them
+- **30-minute van assumption** — the Operator's outlook assumes a van can reach any station within 30 minutes; real travel times are not modelled
 - **renv library not included** — `renv/library/` is gitignored (platform-specific binaries); run `renv::restore()` to rebuild the local library from `renv.lock`
 
 ---
@@ -793,6 +809,15 @@ The capstone presentation covers the full pipeline from data collection through 
 - [x] GCP Stream feed health (LIVE / DELAYED / STOPPED) + status badge + corrected explainer
 - [x] CI moved to `ubuntu-26.04`; testthat suite 122 tests / 214 assertions
 
+### ✅ v1.9.0 — Released (2026-12-04)
+
+- [x] Find a Bike: Few bikes / Some / Plenty station filter with measured or rule thresholds and a note that follows the pick
+- [x] Coming-demand rebalancing: Empty soon / Balanced / Full soon from each station's measured 30-minute change (ML `v4.6.0` calibration job)
+- [x] Expand windows on every Operator and Rider right-pane card; bigger text in all expand-window charts
+- [x] Fix: Operator demand-by-slot bars each at their own height
+- [x] Licence changed to All Rights Reserved (2026-12-03; earlier MIT copies stay MIT)
+- [x] testthat suite 164 tests / 356 assertions; AppDriver 6 tests
+
 ### 🔮 Backlog — Priority Ordered
 
 - [x] Washington DC added — Capital Bikeshare GBFS v2, RF model RMSE 119.31 bikes/hr at ship (123.42 under ML v4.5.2's time-ordered split)
@@ -800,7 +825,8 @@ The capstone presentation covers the full pipeline from data collection through 
 - [x] ~~**Priority 5**~~ — testthat suite (36 tests / 62 assertions at v1.5.0 ship; 74 tests / 116 assertions after Sprint 2–3 across 8 test files; 78 tests / 120 assertions total after v1.7.0 shinytest2 AppDriver additions across 9 test files) covering model_prediction.R, server_helpers.R, gbfs_client.R, bigquery_client.R + GitHub Actions CI ✅ Shipped 2026-05-19 (v1.5.0); extended through v1.7.0 (2026-06-02)
 - [x] ~~**Priority 7**~~ — Seoul GBFS integration ✅ Shipped on `sample` key 2026-05-17 (commit `8682242`); full-coverage upgrade demoted 2026-05-23 to runtime `.Renviron` config — see "Optional — Seoul full-coverage upgrade" in How to Run
 - [ ] **Priority 8** — Expand to 8 cities — San Francisco (Ford GoBike) or Amsterdam (OV-fiets)
-- [ ] Station-level demand forecast / time-to-empty for Operator moves
+- [ ] Station-level demand forecast for the Operator target fill (the 30-minute outlook already uses each station's measured change since v1.9.0)
+- [ ] Drift detection + retraining policy — ML `v4.7.0`
 - [ ] Hover tooltips on charts (plotly or ggiraph; adds a dependency to a ~46 min cold CI build)
 
 ---
