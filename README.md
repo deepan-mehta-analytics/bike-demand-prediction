@@ -11,7 +11,7 @@ This project started as an **IBM Applied Data Science Capstone submission** — 
 - **R modelling pipeline** — six regression classes benchmarked on a chronological 80/20 split (OLS → Ridge → Lasso → Elastic Net → Random Forest); best result **R² 0.730 / RMSE 333.89 bikes/hr**, a 39% gain over baseline; per-city RF models for all six cities, including Paris (Vélib' Métropole, RMSE 25.18) and Chicago (Divvy, RMSE 237.87), scored on a truly time-ordered hold-out since ML v4.5.2 and size-capped since ML v4.5.1 so all six fit in one 512 MiB Cloud Run instance.
 - **Python FastAPI inference service** — per-city RF models served via a `/predict` endpoint on GCP Cloud Run, fed by live OpenWeather 5-day forecasts; full Shiny + FastAPI stack runs locally via Docker Compose.
 - **Bikecast Shiny dashboard** — Leaflet map with colour-coded demand markers; city drill-down with GBFS live station data and **Few bikes / Some / Plenty** buttons that filter stations by bikes available (thresholds measured weekly from the live feed, or a capacity rule); Operator tab (fleet alerts, **Empty soon / Balanced / Full soon** buttons that classify every station by where it will be in 30 minutes from its own measured usual change, plus a rebalancing planner that suggests which stations to move bikes between), Rider tab (best time to ride that skips night and rain, plus a ride-planner timeline), GCP Stream tab (BigQuery station snapshots from the live Cloud Run poller, with a LIVE / DELAYED / STOPPED feed-health check; restarted 2026-11-27 behind hard cost limits after a June–November zero-cost pause), and per-city Feed Health panel. Since v1.8.0 the forecasts use each city's local time and the real rain forecast; since v1.9.0 every right-pane card opens in a large expand window.
-- **CI-enforced test suite** — 170 tests / 365 assertions across 17 test files (164/356 unit via `testthat`; 6/9 AppDriver via `shinytest2`), HTTP layer stubbed via `mockery`, enforced across two CI jobs on every push.
+- **CI-enforced test suite** — 170 tests across 17 test files (164 tests / 356 assertions unit via `testthat`; 6 AppDriver tests / 9 assertions via `shinytest2`, 7 of them checked in CI), HTTP layer stubbed via `mockery`, enforced across two CI jobs on every push.
 
 **Engineering choices that signal the skills**
 
@@ -79,7 +79,7 @@ Knowing when *not* to reach for the managed service — and justifying the switc
 | ML inference service *(v1.1)* | Python FastAPI + scikit-learn RF | `/predict` endpoint; per-city RF models (6 cities) |
 | Streaming pipeline *(v1.2; reactivated v1.6.0; paused June–November 2026; live again 2026-11-27 with hard cost limits)* | Cloud Run GBFS poller · Cloud Scheduler · BigQuery · bigrquery | GBFS → 5-min windowed station aggregations → Shiny GCP Stream tab |
 | Containerisation *(v1.1)* | Docker · Docker Compose · GCP Cloud Run | Reproducible local + cloud deployment |
-| Testing & CI *(v1.5; extended v1.7, v1.8, v1.9)* | testthat 3.x · shinytest2 · mockery · GitHub Actions | 365 assertions across 17 test files (170 tests: 164 unit + 6 AppDriver); 6-job CI gate on every push and PR (incl. a runner pin guard), runners pinned to `ubuntu-26.04` (moved from 24.04 after a green trial, 2026-11-27) |
+| Testing & CI *(v1.5; extended v1.7, v1.8, v1.9)* | testthat 3.x · shinytest2 · mockery · GitHub Actions | 170 tests across 17 test files (164 unit / 356 assertions + 6 AppDriver / 9 assertions); 6-job CI gate on every push and PR (incl. a runner pin guard), runners pinned to `ubuntu-26.04` (moved from 24.04 after a green trial, 2026-11-27) |
 | Development | RStudio, JupyterLab | Notebook authoring and Shiny development |
 
 ---
@@ -316,7 +316,7 @@ bike-demand-prediction/
 ├── Dockerfile.shiny                            # Containerises R Shiny app (rocker/shiny:4.4.3 + renv)
 ├── docker-compose.yml                          # Orchestrates Shiny + FastAPI services locally
 │
-├── tests/                                      # ── test suites (170 tests, 365 assertions, CI-enforced)
+├── tests/                                      # ── test suites (170 tests, CI-enforced)
 │   ├── testthat.R                              # Local run entrypoint: setwd(shiny_app/), test_dir()
 │   └── testthat/
 │       ├── helper-workdir.R                    # Sets cwd to shiny_app/ via rprojroot before each test file
@@ -615,9 +615,10 @@ The **testthat suite** (v1.5.0, extended through v1.6.0 Sprint 3, the 2026-11-27
 Rscript tests/testthat.R
 # Expected last line: [ FAIL 0 | WARN 0 | SKIP 1 | PASS 356 ]   (the AppDriver file skips as one)
 
-# Run shinytest2 AppDriver tests (requires Chrome/Chromium):
-CHROMOTE_CHROME=/usr/bin/chromium-browser Rscript tests/testthat.R
+# Run shinytest2 AppDriver tests (requires Chrome/Chromium; NOT_CRAN stops skip_on_cran()):
+NOT_CRAN=true CHROMOTE_CHROME=/usr/bin/chromium-browser Rscript tests/testthat.R
 # Expected last line: [ FAIL 0 | WARN 0 | SKIP 0 | PASS 365 ]
+# In CI (no live TfL feed) the Empty soon test skips: [ FAIL 0 | WARN 0 | SKIP 1 | PASS 363 ]
 ```
 
 | Module | Tests | Assertions | Status | Covers |
@@ -655,7 +656,7 @@ The dashboard ships with a production-grade infrastructure layer built across v1
 | **BigQuery 7-day TTL** | Station-snapshot partitions expire after 604,800 s — data retention is cost-bounded by design |
 | **Per-city RF models** | 6 independent Random Forest models trained on city-native data; served via FastAPI on Cloud Run (RMSE on each city's newest 20% of hours: Seoul 1,638, NYC 662, London 313, Chicago 238, DC 123, Paris 25.2 bikes/hr — ML v4.5.2); size-capped and stored compressed (38 MB for six) so all fit in one 512 MiB instance, with a CI size gate |
 | **6-job CI pipeline** | `python-check` → `r-check` → `testthat` → `shinytest2` → `docker-compose-build`, plus `runner-pin-guard` (fails on any `*-latest` runner); `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24` at workflow level |
-| **shinytest2 AppDriver suite** | 6 `AppDriver` browser-level tests (v1.7.0; 2 added v1.9.0): demo-mode boot, city-selector reactive chain, 6-city demo count, Leaflet map render, Live Map Plenty filter, Operator Empty soon filter — runs in CI with Chromium, auto-skips without it |
+| **shinytest2 AppDriver suite** | 6 `AppDriver` browser-level tests (v1.7.0; 2 added v1.9.0): demo-mode boot, city-selector reactive chain, 6-city demo count, Leaflet map render, Live Map Plenty filter, Operator Empty soon filter — runs in CI with Chromium (verified run 47348113678: 7 assertions; the Empty soon test skips when no live London stations are reachable), auto-skips without Chrome. Before 2026-12-04 the file silently skipped in CI (working-directory and `NOT_CRAN` bug) |
 | **GCP cost monitoring** | Daily Cloud Run cost-audit with Slack and email alerts (also alerts when the station feed stops); registry cleanup policy (keep-recent-5); billing budget alerts at ₹250/₹500/₹1,000; kill-switch chain verified end-to-end |
 | **Reproducible Docker image** | GHCR-published `Dockerfile.shiny`; `renv.lock` pins all 211 R packages; renv cache shared across 3 CI jobs |
 
@@ -816,7 +817,7 @@ The capstone presentation covers the full pipeline from data collection through 
 - [x] Expand windows on every Operator and Rider right-pane card; bigger text in all expand-window charts
 - [x] Fix: Operator demand-by-slot bars each at their own height
 - [x] Licence changed to All Rights Reserved (2026-12-03; earlier MIT copies stay MIT)
-- [x] testthat suite 164 tests / 356 assertions; AppDriver 6 tests
+- [x] testthat suite 164 tests / 356 assertions; AppDriver 6 tests, now genuinely run in CI (they had been silently skipped since v1.7.0; fixed 2026-12-04)
 
 ### 🔮 Backlog — Priority Ordered
 
