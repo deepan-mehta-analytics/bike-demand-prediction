@@ -15,6 +15,9 @@ source("server_helpers.R")                                                 # mod
 test_that("pct_of_peak gives demand now as a whole-number percent of the 24 h peak", {
   expect_equal(pct_of_peak(c(50, 140, 9400), c(200, 140, 9400)), c(25, 100, 100))  # scale-free
   expect_equal(pct_of_peak(0, 0), 0)                                       # no demand at all → 0, not NaN
+  x <- c(128, 951, 552, 0)                                                 # one city's slots (Operator chart)
+  expect_equal(pct_of_peak(x, max(x)), c(13, 100, 58, 0))                  # one peak for every slot → one % per slot
+  expect_equal(pct_of_peak(c(0, 0), 0), c(0, 0))                           # all-zero day → zeros, one per slot
 })
 
 # ── feature_label() / city_feature_key() ─────────────────────────────────────

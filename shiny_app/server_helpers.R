@@ -115,6 +115,9 @@ current_slot_level <- function(levels, times) {
 # per-station average, Seoul's a city total), so the compare chart shows how
 # busy each city is right now relative to its own 24-hour peak.
 pct_of_peak <- function(current, peak) {
+  n <- max(length(current), length(peak))                                  # one result per value, even with a single peak
+  current <- rep_len(current, n)                                           # match lengths before ifelse()
+  peak <- rep_len(peak, n)                                                 # (ifelse returns the length of its condition)
   ifelse(peak > 0, round(100 * current / peak), 0)                         # whole percent; 0 when no demand at all
 }
 
