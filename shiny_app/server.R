@@ -443,7 +443,7 @@ shinyServer(function(input, output, session) {
           addTiles() %>%
           setView(lng  = selected_city_coords$LNG[1],
                   lat  = selected_city_coords$LAT[1],
-                  zoom = 12) %>%
+                  zoom = 11) %>%                                           # one level out: wider view of the city (owner, 2026-12-04)
           addMarkers(lng = ~LNG, lat = ~LAT,
                      popup          = ~DETAILED_LABEL,
                      clusterOptions = markerClusterOptions())              # cluster weather slots at city centre
@@ -456,7 +456,7 @@ shinyServer(function(input, output, session) {
           addTiles() %>%
           setView(lng  = selected_city_coords$LNG[1],
                   lat  = selected_city_coords$LAT[1],
-                  zoom = 14) %>%                                           # zoom 14 shows individual station dots
+                  zoom = 13) %>%                                           # zoom 13: wider city view, station dots still visible (owner, 2026-12-04)
           addCircleMarkers(
             lng    = ~LNG,
             lat    = ~LAT,
