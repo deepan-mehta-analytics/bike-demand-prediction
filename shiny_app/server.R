@@ -391,7 +391,7 @@ shinyServer(function(input, output, session) {
                                       paste0("No stations with ", c(few = "few bikes", some = "some bikes",
                                                                     plenty = "plenty of bikes")[[pick]], " right now."))  # empty-state message
     tags$div(class = "filter-hint", swatches,
-             availability_legend(input$city_dropdown, info$th, info$busy), empty)  # threshold in force + source
+             availability_legend(input$city_dropdown, info$th, info$busy, pick), empty)  # picked class's counts + source
   })
 
   # ===========================================================================

@@ -502,13 +502,31 @@ availability_class <- function(bikes, th, busy) {
   result                                                                   # one class per station
 }
 
-# One-line legend text naming the threshold in force and where it came from
-availability_legend <- function(city, th, busy) {
+# One-line legend text for the picked button: the bike counts that class covers
+# in force right now, and where the thresholds came from.
+# pick: "few" / "some" / "plenty" or NULL (NULL and "plenty" show the Plenty line)
+availability_legend <- function(city, th, busy, pick = NULL) {
   green_min <- if (isTRUE(busy)) th$green_min_busy else th$green_min_normal  # threshold in force right now
   when <- if (isTRUE(busy)) "now (busy hour)" else "now"                   # busy-hour wording
   origin <- if (identical(th$source, "measured"))                          # where the numbers came from
     paste("measured", format(th$measured_on, "%Y-%m-%d")) else "rule"      # measured date or plain rule
-  paste0("Plenty = ", green_min, "+ bikes in ", city, " ", when, " \u00b7 ", origin)  # assemble the line
+  pick <- if (is.null(pick)) "plenty" else pick                            # nothing picked \u2192 Plenty line
+  range_text <- switch(pick,                                               # wording for the picked class
+    few = if (th$red_max == 0) "Few bikes = 0 bikes (or unknown)" else     # red limit of zero
+      paste0("Few bikes = ", th$red_max, " or fewer bikes (or unknown)"),  # up to the red limit
+    some = {
+      low  <- th$red_max + 1                                               # first count above the red limit
+      high <- green_min - 1                                                # last count below plenty
+      if (high < low) {                                                    # no counts left between the two
+        paste0("Some = none (few ends at ", th$red_max, ", plenty starts at ", green_min, ")")
+      } else if (high == low) {                                            # exactly one count
+        paste0("Some = ", low, if (low == 1) " bike" else " bikes")        # singular for one bike
+      } else {
+        paste0("Some = ", low, "\u2013", high, " bikes")                   # a range, with an en dash
+      }
+    },
+    paste0("Plenty = ", green_min, "+ bikes"))                             # default: plenty wording
+  paste0(range_text, " in ", city, " ", when, " \u00b7 ", origin)          # assemble the line
 }
 
 # Counts of stations per class for one city, plus the share that has plenty

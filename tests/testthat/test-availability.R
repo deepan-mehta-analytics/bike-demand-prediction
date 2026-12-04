@@ -81,6 +81,35 @@ test_that("colours and legend text are exact", {
                "Plenty = 8+ bikes in Paris now (busy hour) \u00b7 measured 2026-12-07")  # measured wording
 })
 
+test_that("legend text follows the picked button", {
+  rule <- list(red_max = 2L, green_min_normal = 6L, green_min_busy = 8L, source = "rule")  # rule thresholds
+  expect_equal(availability_legend("Paris", rule, FALSE, pick = "plenty"),
+               "Plenty = 6+ bikes in Paris now \u00b7 rule")               # plenty keeps the default wording
+  expect_equal(availability_legend("Paris", rule, FALSE, pick = NULL),
+               "Plenty = 6+ bikes in Paris now \u00b7 rule")               # nothing picked keeps the default
+  expect_equal(availability_legend("Paris", rule, FALSE, pick = "few"),
+               "Few bikes = 2 or fewer bikes (or unknown) in Paris now \u00b7 rule")  # few wording
+  expect_equal(availability_legend("Paris", rule, FALSE, pick = "some"),
+               "Some = 3\u20135 bikes in Paris now \u00b7 rule")           # some range, normal hours
+  expect_equal(availability_legend("Paris", rule, TRUE, pick = "some"),
+               "Some = 3\u20137 bikes in Paris now (busy hour) \u00b7 rule")  # some range widens in busy hours
+  floor <- list(red_max = 0L, green_min_normal = 3L, green_min_busy = 3L,
+                source = "measured", measured_on = as.Date("2026-12-07"))  # measured at the clamp floors
+  expect_equal(availability_legend("Paris", floor, FALSE, pick = "few"),
+               "Few bikes = 0 bikes (or unknown) in Paris now \u00b7 measured 2026-12-07")  # red limit 0
+  expect_equal(availability_legend("Paris", floor, FALSE, pick = "some"),
+               "Some = 1\u20132 bikes in Paris now \u00b7 measured 2026-12-07")  # 1 to 2 bikes
+  one <- list(red_max = 2L, green_min_normal = 4L, green_min_busy = 4L, source = "rule")  # some is exactly 3
+  expect_equal(availability_legend("Paris", one, FALSE, pick = "some"),
+               "Some = 3 bikes in Paris now \u00b7 rule")                  # single count, no range
+  single <- list(red_max = 0L, green_min_normal = 2L, green_min_busy = 2L, source = "rule")  # some is exactly 1
+  expect_equal(availability_legend("Paris", single, FALSE, pick = "some"),
+               "Some = 1 bike in Paris now \u00b7 rule")                   # singular bike
+  gap <- list(red_max = 2L, green_min_normal = 3L, green_min_busy = 3L, source = "rule")  # no room for some
+  expect_equal(availability_legend("Paris", gap, FALSE, pick = "some"),
+               "Some = none (few ends at 2, plenty starts at 3) in Paris now \u00b7 rule")  # empty range
+})
+
 # ── city_availability_summary() ───────────────────────────────────────────────
 
 test_that("summary counts stations per class and the plenty share", {
