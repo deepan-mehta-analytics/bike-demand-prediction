@@ -234,6 +234,7 @@ shinyUI(
 
         /* ── Modal chart: fill the dialog nicely ── */
         .modal-chart-body { padding: 10px 20px 20px; }
+        .modal-card-zoom { zoom: 1.35; }   /* Operator text cards read larger in their expand window */
         .modal-dialog.modal-lg { width: 85vw; max-width: 1100px; }
 
         /* ── Footer ── */
@@ -608,23 +609,28 @@ shinyUI(
                # ════════════════════════════════════════════════════════════════
                tags$div(class = "dash-right",
                         tags$div(class = "chart-card",                                    # next 24 h at a glance
-                                 tags$div(class = "chart-header", tags$span("Next 24 h at a Glance")),
+                                 tags$div(class = "chart-header", tags$span("Next 24 h at a Glance"),
+                                          actionButton("expand_op_glance", "", class = "btn-expand", icon("fullscreen", lib = "glyphicon"), title = "Expand card")),  # expand icon opens a large window
                                  uiOutput("operator_glance")
                         ),
                         tags$div(class = "chart-card",                                    # spare bikes vs stations running out + method
-                                 tags$div(class = "chart-header", tags$span("Coming Demand (30 min)")),
+                                 tags$div(class = "chart-header", tags$span("Coming Demand (30 min)"),
+                                          actionButton("expand_op_inventory", "", class = "btn-expand", icon("fullscreen", lib = "glyphicon"), title = "Expand card")),  # expand icon opens a large window
                                  uiOutput("operator_inventory")
                         ),
                         tags$div(class = "chart-card",                                    # demand by slot, % of peak
-                                 tags$div(class = "chart-header", tags$span("Demand by 3-Hour Slot")),
+                                 tags$div(class = "chart-header", tags$span("Demand by 3-Hour Slot"),
+                                          actionButton("expand_op_chart", "", class = "btn-expand", icon("fullscreen", lib = "glyphicon"), title = "Expand card")),  # expand icon opens a large window
                                  plotOutput("operator_demand_chart", height = "200px")
                         ),
                         tags$div(class = "chart-card",                                    # suggested moves
-                                 tags$div(class = "chart-header", tags$span("Suggested Moves")),
+                                 tags$div(class = "chart-header", tags$span("Suggested Moves"),
+                                          actionButton("expand_op_moves", "", class = "btn-expand", icon("fullscreen", lib = "glyphicon"), title = "Expand card")),  # expand icon opens a large window
                                  uiOutput("operator_moves")
                         ),
                         tags$div(class = "chart-card",                                    # where spare bikes are
-                                 tags$div(class = "chart-header", tags$span("Take Bikes From")),
+                                 tags$div(class = "chart-header", tags$span("Take Bikes From"),
+                                          actionButton("expand_op_sources", "", class = "btn-expand", icon("fullscreen", lib = "glyphicon"), title = "Expand card")),  # expand icon opens a large window
                                  uiOutput("operator_sources")
                         )
                )  # end dash-right (Operator)

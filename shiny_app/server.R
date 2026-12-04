@@ -949,7 +949,7 @@ shinyServer(function(input, output, session) {
                   classified = operator_classified())                       # coming-demand mode
   })
 
-  output$operator_glance <- renderUI({
+  operator_glance_ui <- reactive({                                     # card content, shared by the card and its expand window
     slots <- operator_slots()                                               # forecast slots
     s     <- operator_stations()                                            # live stations
     if (nrow(slots) == 0) return(tags$p("No forecast available."))          # nothing to show
@@ -970,7 +970,7 @@ shinyServer(function(input, output, session) {
     )
   })
 
-  output$operator_demand_chart <- renderPlot({
+  operator_demand_plot <- reactive({                                         # chart object, shared by the card and its expand window
     slots <- operator_slots()                                               # forecast slots
     req(nrow(slots) > 0)                                                    # wait for data
     s <- operator_stations()                                                # live stations
@@ -996,7 +996,7 @@ shinyServer(function(input, output, session) {
     p
   })
 
-  output$operator_moves <- renderUI({
+  operator_moves_ui <- reactive({                                     # card content, shared by the card and its expand window
     plan <- operator_plan()$moves                                           # suggested moves
     if (nrow(plan) == 0) {                                                  # nothing below target / no stations
       return(tags$p(style = "font-size:12px;", "No station is below the target right now (or no live station data)."))
@@ -1020,7 +1020,7 @@ shinyServer(function(input, output, session) {
   })
 
   # Inventory line + method note for the right pane
-  output$operator_inventory <- renderUI({
+  operator_inventory_ui <- reactive({                                     # card content, shared by the card and its expand window
     classified <- operator_classified()                                     # every live station with its class
     if (nrow(classified) == 0) return(tags$p(style = "font-size:12px;", "No live station data for this city right now."))  # empty state
     tags$div(style = "font-size:12px; line-height:1.6;",
@@ -1061,7 +1061,7 @@ shinyServer(function(input, output, session) {
                          paste0("No stations ", words[[pick]], " right now.")))  # empty-state message
   })
 
-  output$operator_sources <- renderUI({
+  operator_sources_ui <- reactive({                                     # card content, shared by the card and its expand window
     src <- operator_plan()$sources                                          # stations with most spare
     if (nrow(src) == 0) return(tags$p(style = "font-size:12px;", "No station is above the target right now."))
     tags$table(class = "summary-table",
@@ -1072,7 +1072,38 @@ shinyServer(function(input, output, session) {
     )
   })
 
+  # ── Right-pane cards: one content reactive each, drawn in the card and in its expand window ──
+  output$operator_glance          <- renderUI(operator_glance_ui())         # card: next 24 h at a glance
+  output$operator_glance_modal    <- renderUI(operator_glance_ui())         # expand window copy
+  output$operator_inventory       <- renderUI(operator_inventory_ui())      # card: coming demand (30 min)
+  output$operator_inventory_modal <- renderUI(operator_inventory_ui())      # expand window copy
+  output$operator_moves           <- renderUI(operator_moves_ui())          # card: suggested moves
+  output$operator_moves_modal     <- renderUI(operator_moves_ui())          # expand window copy
+  output$operator_sources         <- renderUI(operator_sources_ui())        # card: take bikes from
+  output$operator_sources_modal   <- renderUI(operator_sources_ui())        # expand window copy
+  output$operator_demand_chart       <- renderPlot(operator_demand_plot())  # card: demand by slot
+  output$operator_demand_chart_modal <- renderPlot(operator_demand_plot())  # expand window copy, drawn larger
+
+  # ── Expand windows for the Operator right pane (same look as the Live Map's) ──
+  operator_expand <- function(button, title, body) {                        # one click handler per card
+    observeEvent(input[[button]], {                                         # runs when that expand icon is clicked
+      showModal(modalDialog(
+        title     = paste0(title, " — ", input$operator_city),              # card title + city
+        tags$div(class = "modal-chart-body", body),                         # enlarged card content
+        footer    = modalButton("Close"),                                   # close button
+        size      = "l",                                                    # large window
+        easyClose = TRUE                                                    # click outside or Esc to close
+      ))
+    })
+  }
+  operator_expand("expand_op_glance",    "Next 24 h at a Glance",  tags$div(class = "modal-card-zoom", uiOutput("operator_glance_modal")))
+  operator_expand("expand_op_inventory", "Coming Demand (30 min)", tags$div(class = "modal-card-zoom", uiOutput("operator_inventory_modal")))
+  operator_expand("expand_op_chart",     "Demand by 3-Hour Slot",  plotOutput("operator_demand_chart_modal", height = "430px"))
+  operator_expand("expand_op_moves",     "Suggested Moves",        tags$div(class = "modal-card-zoom", uiOutput("operator_moves_modal")))
+  operator_expand("expand_op_sources",   "Take Bikes From",        tags$div(class = "modal-card-zoom", uiOutput("operator_sources_modal")))
+
   observeEvent(input$show_move, {                                           # [show] clicked on a move
+    removeModal()                                                           # close the Suggested Moves window if open, so the map is visible
     m <- operator_plan()$moves[input$show_move, ]                           # that move
     req(!is.na(m$from))                                                     # needs a source to draw
     leafletProxy("operator_map") %>%
