@@ -278,3 +278,31 @@ test_that("operator note follows the picked button", {
   expect_equal(operator_need_line(floor, "ok", widened = FALSE),
                "Balanced = 1+ bikes and 3+ free docks expected in 30 min · no action · measured 2026-12-07")
 })
+
+# ── operator_classes(): free docks from the feed (final review, 2026-12-04) ───
+test_that("full soon uses the free docks the feed reports, not total capacity", {
+  st <- live("a", 10, 20); st$AVAILABLE_DOCKS <- 2L                        # 20 docks, 8 broken: 10 bikes + 2 free
+  out <- operator_classes(st, rates("a", 0, 0), th_rule, chicago_midnight, "Chicago", FALSE)
+  expect_equal(out$NEED, "fills_up")                                       # only 2 free docks → full soon
+})
+
+test_that("expected bikes cannot exceed bikes plus free docks", {
+  st <- live("a", 10, 20); st$AVAILABLE_DOCKS <- 2L                        # room for 2 more bikes only
+  out <- operator_classes(st, rates("a", 0, 6), th_rule, chicago_midnight, "Chicago", FALSE)
+  expect_equal(out$EXPECTED_BIKES, 12)                                     # 10 + 6 clamped to 10 + 2
+  expect_equal(out$NEED, "fills_up")                                       # no free docks left
+})
+
+test_that("missing free docks fall back to capacity", {
+  st <- live("a", 6, 10); st$AVAILABLE_DOCKS <- NA_integer_                # feed gave no dock count
+  out <- operator_classes(st, rates("a", 0, 3), th_rule, chicago_midnight, "Chicago", FALSE)
+  expect_equal(out$NEED, "fills_up")                                       # 9 of 10 by capacity
+})
+
+test_that("a capacity of 0 counts as unknown", {
+  st <- live("a", 4, 0)                                                    # feed reported 0 docks (missing)
+  out <- operator_classes(st, rates("a", 0, 0), th_rule, chicago_midnight, "Chicago", FALSE)
+  expect_equal(out$EXPECTED_BIKES, 4)                                      # not clamped to 0
+  expect_equal(out$NEED, "ok")                                             # not empty soon
+  expect_equal(out$TARGET_BIKES, 5)                                        # unknown capacity → green threshold
+})

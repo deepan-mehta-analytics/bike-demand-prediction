@@ -160,7 +160,7 @@ test_that("need_runs_out filters the operator map and a second click restores it
 
   app$wait_for_idle(timeout = 20000L)                                   # initial settle
   app$run_js("Array.from(document.querySelectorAll('.navbar-nav a')).find(function(a) { return a.textContent.indexOf('Operator') >= 0; }).click();")  # open the Operator tab
-  app$set_inputs(operator_city = "London")                              # London has a live station feed
+  app$set_inputs(operator_city = "London", wait_ = FALSE)               # London has a live feed; already the default, so do not wait for an update
   app$wait_for_idle(timeout = 20000L)                                   # operator map renders
 
   count_js <- "document.querySelectorAll('#operator_map path.leaflet-interactive').length"  # station dots in the DOM

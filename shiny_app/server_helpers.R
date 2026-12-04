@@ -213,21 +213,25 @@ operator_classes <- function(stations, drain, th, now_utc, city, next_high, next
 
   # ── Expected bikes in 30 minutes ──
   bikes <- stations$AVAILABLE_BIKES                                        # bikes right now
+  cap <- stations$CAPACITY                                                 # total docks (includes broken ones)
+  cap[!is.na(cap) & cap <= 0] <- NA                                        # 0 docks means the feed left it out → unknown
+  docks <- if (is.null(stations$AVAILABLE_DOCKS)) rep(NA_real_, nrow(stations)) else stations$AVAILABLE_DOCKS  # free docks reported now
+  room <- ifelse(!is.na(docks) & !is.na(bikes), bikes + docks, cap)        # usable docks: bikes + free when reported, else capacity
   expected <- bikes + change                                               # where the count is heading
   expected <- pmax(expected, 0)                                            # a station cannot hold fewer than 0 bikes
-  known_cap <- !is.na(stations$CAPACITY)                                   # capacity known?
-  expected[known_cap] <- pmin(expected[known_cap], stations$CAPACITY[known_cap])  # nor more than its docks
+  known_room <- !is.na(room)                                               # usable docks known?
+  expected[known_room] <- pmin(expected[known_room], room[known_room])     # nor more than its working docks
 
   # ── Class ──
   red_limit <- ifelse(has_history, th$red_max,                             # measured rate → plain red limit
                       th$red_max + if (high_next) 2L else 0L)      # forecast fallback + High next slot → widen by 2
   need <- rep("ok", nrow(stations))                                        # default class (also kept for unknown bike counts)
-  free_docks <- stations$CAPACITY - expected                               # NA when capacity unknown
-  need[!is.na(free_docks) & free_docks <= 2] <- "fills_up"                 # at most 2 free docks left (capacity must be known)
+  free_docks <- room - expected                                            # free docks in 30 min; NA when unknown
+  need[!is.na(free_docks) & free_docks <= 2] <- "fills_up"                 # at most 2 free docks left (dock count must be known)
   need[!is.na(expected) & expected <= red_limit] <- "runs_out"             # running out wins over everything else
 
   # ── Target fill, used for bikes needed / spare ──
-  goal <- ceiling(target_fill(level) * stations$CAPACITY)  # 60% High / 50% Medium / 40% Low
+  goal <- ceiling(target_fill(level) * cap)                                # 60% High / 50% Medium / 40% Low of total docks
   goal[is.na(goal)] <- th$green_min_normal                                 # unknown capacity → the green threshold
 
   out <- stations                                                          # keep every live column
