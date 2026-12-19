@@ -448,8 +448,9 @@ predict_bike_demand_fastapi <- function(FORECASTDATETIME, TEMPERATURE, HUMIDITY,
 
   # ── Build request records ──────────────────────────────────────────────────
   # FastAPI expects {"data": [{...}, {...}]} — one object per forecast row.
-  # Fields not available from OpenWeather (dew point, solar radiation, rainfall,
-  # snowfall) are passed as 0.0 — RF is insensitive to constant zero features.
+  # The API schema requires dew point, solar radiation and snowfall, which the
+  # forecast does not supply, so they are sent as 0.0. The models ignore all three
+  # since ML v4.6.1. Before that the zeros were not harmless: Seoul's RMSE was 5% higher.
   records <- lapply(seq_along(HOURS), function(i) {  # iterate over each forecast row by index
     list(
       DATE                  = date_strings[i],     # "DD/MM/YYYY" date string
@@ -458,12 +459,12 @@ predict_bike_demand_fastapi <- function(FORECASTDATETIME, TEMPERATURE, HUMIDITY,
       HUMIDITY              = HUMIDITY[i],         # percentage (0–100)
       WIND_SPEED            = WIND_SPEED[i],       # m/s
       VISIBILITY            = VISIBILITY[i],       # metres
-      DEW_POINT_TEMPERATURE = 0.0,                 # not from OpenWeather; RF-safe default
-      SOLAR_RADIATION       = 0.0,                 # not from OpenWeather; RF-safe default
+      DEW_POINT_TEMPERATURE = 0.0,                 # required by the schema, unused by the models
+      SOLAR_RADIATION       = 0.0,                 # required by the schema, unused by the models
       RAINFALL              = rainfall[i],         # F2: mm per hour from OpenWeather's 3-hour volume
-      SNOWFALL              = 0.0,                 # not from OpenWeather; RF-safe default
+      SNOWFALL              = 0.0,                 # required by the schema, unused by the models
       SEASONS               = seasons_titled[i],   # Title Case season string
-      HOLIDAY               = "No Holiday",        # conservative default; no holiday calendar loaded
+      HOLIDAY               = "No Holiday",        # no holiday calendar loaded; costs London about 8% RMSE
       FUNCTIONING_DAY       = "Yes"                # assume operational during forecast window
     )
   })
