@@ -552,7 +552,7 @@ generate_city_weather_bike_data <- function() {
   
   # Add a BIKE_PREDICTION column — engine selected by USE_FASTAPI env var.
   # USE_FASTAPI=true  → Python FastAPI per-city RF (RMSE per city in the bike-demand-ml-system README) via httr POST
-  # USE_FASTAPI=false → local model.csv linear regression (RMSE 334 bikes/hr)
+  # USE_FASTAPI=false → local model.csv linear regression (RMSE 342.5 bikes/hr on the UCI test period)
   # The FastAPI path falls back silently to model.csv on any network error.
   use_fastapi <- Sys.getenv("USE_FASTAPI", unset = "false") == "true"  # read env var; default off
 
