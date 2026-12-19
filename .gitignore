@@ -36,3 +36,6 @@ PROJECT-STATUS.md
 /CLAUDE.md
 /workflow_status.md
 /workflow_status_archive*.md
+
+# Intermediate tables written by the Python notebooks (rebuilt by running 02 to 11)
+notebooks/Python/*.csv
