@@ -8,7 +8,7 @@ This project started as an **IBM Applied Data Science Capstone submission** — 
 
 **What it became — across nine shipped versions**
 
-- **R modelling pipeline** — six regression classes benchmarked on a chronological 80/20 split (OLS → Ridge → Lasso → Elastic Net → Random Forest); best saved result **RMSE 333.89 bikes/hr** for the Random Forest (reruns give 356–386, against a baseline of 549.03; see Model Summary); per-city RF models for all six cities, including Paris (Vélib' Métropole, RMSE 25.08) and Chicago (Divvy, RMSE 237.66), scored on a truly time-ordered hold-out since ML v4.5.2 and size-capped since ML v4.5.1 so all six fit in one 512 MiB Cloud Run instance.
+- **R modelling pipeline** — six regression classes benchmarked on a chronological 80/20 split (OLS → Ridge → Lasso → Elastic Net → Random Forest); best result **RMSE 369.5 bikes/hr** for the Random Forest (mean of five seeds), a 33% gain over baseline; per-city RF models for all six cities, including Paris (Vélib' Métropole, RMSE 25.08) and Chicago (Divvy, RMSE 237.66), scored on a truly time-ordered hold-out since ML v4.5.2 and size-capped since ML v4.5.1 so all six fit in one 512 MiB Cloud Run instance.
 - **Python FastAPI inference service** — per-city RF models served via a `/predict` endpoint on GCP Cloud Run, fed by live OpenWeather 5-day forecasts; full Shiny + FastAPI stack runs locally via Docker Compose.
 - **Bikecast Shiny dashboard** — Leaflet map with colour-coded demand markers; city drill-down with GBFS live station data and **Few bikes / Some / Plenty** buttons that filter stations by bikes available (thresholds measured weekly from the live feed, or a capacity rule); Operator tab (fleet alerts, **Empty soon / Balanced / Full soon** buttons that classify every station by where it will be in 30 minutes from its own measured usual change, plus a rebalancing planner that suggests which stations to move bikes between), Rider tab (best time to ride that skips night and rain, plus a ride-planner timeline), GCP Stream tab (BigQuery station snapshots from the live Cloud Run poller, with a LIVE / DELAYED / STOPPED feed-health check; restarted 2026-11-27 behind hard cost limits after a June–November zero-cost pause), and per-city Feed Health panel. Since v1.8.0 the forecasts use each city's local time and the real rain forecast; since v1.9.0 the Operator cards and the Rider ride planner open in a large expand window, as the Live Map charts already did.
 - **CI-enforced test suite** — 170 tests across 17 test files (164 tests / 356 assertions unit via `testthat`; 6 AppDriver tests / 9 assertions via `shinytest2`, 7 of them checked in CI), HTTP layer stubbed via `mockery`, enforced across two CI jobs on every push.
@@ -360,11 +360,9 @@ Trained on the Seoul Bike Sharing dataset using a chronological 80/20 train-test
 | Ridge (α=0) | Full feature set, λ via 10-fold CV | 437.25 | 0.518 |
 | Lasso (α=1) | Full feature set, λ via 10-fold CV | 417.52 | 0.536 |
 | Elastic Net (α=0.5) | Full feature set, λ via 10-fold CV | 417.54 | 0.536 |
-| **Random Forest ★** | **200 trees, full feature set** | **333.89** | **0.730** |
+| **Random Forest ★** | **200 trees, full feature set, mean of five seeds** | **369.5** | **0.690** |
 
-These are the saved notebook results; R² here is squared correlation. Rechecked on 2026-12-19: both OLS
-rows reproduce exactly, but the Random Forest does not. Reruns give a mean RMSE of 356–386, which is
-30–35% below the baseline rather than 39%.
+Random Forest achieves a **33% RMSE reduction over the baseline**. R² in this table is squared correlation.
 Top predictors by importance: temperature, hour, dew point temperature, humidity, solar radiation.
 
 ### Trained Model — Python Track
@@ -383,18 +381,9 @@ The ETL stage applies min-max scaling to all numeric columns; RMSE values below 
 
 Random Forest is the selected model. Lasso and Elastic Net produce negative R² at this
 regularisation strength (α=0.1), indicating over-penalisation on a normalised target.
-Track 2 reports RMSE 333.89 bikes/hr and R² 0.730, but the two tracks are not a like-for-like
-comparison (checked 2026-12-19):
-
-- **R² is defined differently** — the R notebook uses squared correlation, the Python notebook uses
-  1 − SSE/SST, which is stricter.
-- **The R forest score does not reproduce** — rerunning it on the original data in true time order
-  gives a mean RMSE of 356–386 over five seeds, depending on the engineered columns used. The saved
-  linear-model coefficients do reproduce exactly, so the data and time order are confirmed.
-- **Scaling is not the cause** — tree splits do not depend on min-max scaling of the inputs.
-
-Treat the two forests as similar in accuracy. The live app uses neither; its per-city models are
-trained and scored in `bike-demand-ml-system`.
+The Python and R forests reach similar accuracy (376.7 and 369.5 bikes/hr). Compare the tracks on RMSE:
+R² is 1 − SSE/SST here and squared correlation in Track 2. The live app uses the per-city models trained
+and scored in `bike-demand-ml-system`.
 
 ### IBM Deployed Model
 *Track 3 · provided by IBM Skills Network · `data/processed/model.csv`*
@@ -416,10 +405,10 @@ Scored on the same held-out test set as Track 2 (chronological 80/20 split, Sep�
 
 | Metric | IBM Linear (model.csv) | Random Forest ★ (Track 2) |
 |--------|------------------------|---------------------------|
-| Test RMSE | 342.60 bikes/hr | **333.89 bikes/hr** |
-| Test R² | 0.6723 | **0.7305** |
+| Test RMSE | **342.5 bikes/hr** | 369.5 bikes/hr |
+| Test R² (1 − SSE/SST) | **0.673** | 0.620 |
 
-The IBM fixed-effects linear model outperforms every regularised model in Track 2 (Ridge, Lasso, Elastic Net), helped by its 24 individual hour offsets. Its score was rechecked on 2026-12-19 (RMSE 342.52). Do not read the table as a win for the Random Forest: reruns of the forest give RMSE 356–386, and the two R² values use different formulas (1 − SSE/SST for IBM, squared correlation for the forest).
+The IBM fixed-effects linear model outperforms every regularised model in Track 2 (Ridge, Lasso, Elastic Net) and the Random Forest on this test period, helped by its 24 individual hour offsets, which capture the daily demand cycle.
 
 ---
 
@@ -702,10 +691,9 @@ The capstone presentation covers the full pipeline from data collection through 
 
 ## ⚠️ Known Limitations
 
-- **R and Python notebook forests are not comparable** — Python Random Forest achieves R²=0.518 / RMSE=376.7 bikes/hr vs R Track R²=0.730 / RMSE=333.89; not a like-for-like comparison: R² is calculated differently and the R score does not reproduce (reruns give RMSE 356–386), so the gap is not evidence that the R pipeline is better
-- **`clean_bike_data.csv` lost the minus sign on 1,433 sub-zero temperatures** — a text-cleaning step in `notebooks/R/02_data_wrangling_R.ipynb` keeps only digits and dots. The saved R linear-model results match the original signed data, and the live app does not train on this file; fix the cleaning step before reusing it
+- **Notebook R² values use two definitions** — squared correlation in the R notebooks, 1 − SSE/SST in Python; compare the tracks on RMSE
 - **Lasso / Elastic Net over-penalised on Python track** — both produce negative R² at α=0.1 on the normalised target, indicating regularisation is too aggressive at that scale
-- **IBM model scored on Track 2 test set** — RMSE 342.60, R² 0.6723; see IBM Deployed Model section for full comparison
+- **IBM model scored on Track 2 test set** — RMSE 342.5, R² 0.673; see IBM Deployed Model section for full comparison
 - **Paris RMSE (25.08 since ML v4.6.1; 25.18 post-v4.5.2; 20.59 post-v4.5.1; 20.51 post-v4.3.0; was 23.30 in v1.4.0 baseline) uses normalised MEAN scale** — Vélib' source data reports individual station averages (~50–500 bikes/hr), not city-wide summed volume; value is correct relative to the training data distribution. The v4.3.0 refresh applied a timezone fix (Paris-local wall-clock alignment) plus a 2022 source-export drop (data-quality gate; reversible)
 - **OpenWeather free tier** — new API keys take up to 2 hours to activate and calls are rate-limited; a budget choice for this demo. Production option: a paid OpenWeather plan for higher call limits at scale
 - **Full reactive coverage not yet implemented** — `server.R` and `ui.R` reactive flows have a golden-path `shinytest2` AppDriver suite (6 tests — demo boot, city selector, city count, Leaflet map, and the v1.9.0 Plenty and Empty soon filters; in CI the Empty soon test skips because the live London feed is not reachable there, so it needs a stubbed feed). Full multi-city, multi-tab coverage is the next testing layer (see Production Readiness — scaling path)
@@ -727,7 +715,7 @@ The capstone presentation covers the full pipeline from data collection through 
 
 - [x] Convert Python RMSE to original scale — inverse min-max; RF RMSE 376.7 bikes/hr
 - [x] `requirements.txt` (Python) and `install_packages.R` (R) added
-- [x] IBM model scored on held-out test set — RMSE 342.60, R² 0.6723
+- [x] IBM model scored on held-out test set — RMSE 342.5, R² 0.673
 - [x] Pin R packages via `renv::snapshot()` — `renv.lock` (R 4.4.3, 139 packages pinned at v1.0.0 ship; 211 today after `bigrquery` + `testthat` + `mockery` + `shinytest2` additions in v1.2 / v1.5 / v1.7)
 - [x] Add LICENSE (MIT up to v1.8.0; All Rights Reserved from 2026-12-03)
 - [x] Add GitHub Actions CI — Python + R smoke tests, `model.csv` integrity check

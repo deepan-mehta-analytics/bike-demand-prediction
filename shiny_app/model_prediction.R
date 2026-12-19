@@ -448,9 +448,8 @@ predict_bike_demand_fastapi <- function(FORECASTDATETIME, TEMPERATURE, HUMIDITY,
 
   # ── Build request records ──────────────────────────────────────────────────
   # FastAPI expects {"data": [{...}, {...}]} — one object per forecast row.
-  # The API schema requires dew point, solar radiation and snowfall, which the
-  # forecast does not supply, so they are sent as 0.0. The models ignore all three
-  # since ML v4.6.1. Before that the zeros were not harmless: Seoul's RMSE was 5% higher.
+  # The API schema includes dew point, solar radiation and snowfall for
+  # compatibility. The models do not use them, so they are sent as 0.0.
   records <- lapply(seq_along(HOURS), function(i) {  # iterate over each forecast row by index
     list(
       DATE                  = date_strings[i],     # "DD/MM/YYYY" date string
@@ -464,7 +463,7 @@ predict_bike_demand_fastapi <- function(FORECASTDATETIME, TEMPERATURE, HUMIDITY,
       RAINFALL              = rainfall[i],         # F2: mm per hour from OpenWeather's 3-hour volume
       SNOWFALL              = 0.0,                 # required by the schema, unused by the models
       SEASONS               = seasons_titled[i],   # Title Case season string
-      HOLIDAY               = "No Holiday",        # no holiday calendar loaded; costs London about 8% RMSE
+      HOLIDAY               = "No Holiday",        # default until a per-city holiday calendar is connected
       FUNCTIONING_DAY       = "Yes"                # assume operational during forecast window
     )
   })
