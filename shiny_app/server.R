@@ -1,6 +1,6 @@
 # =============================================================================
 # server.R
-# — 24-hour bike demand forecast across 5 cities
+# — 24-hour bike demand forecast across 6 cities
 # — Dynamic map header showing actual forecast date range
 # — All chart titles, axes and legends reflect the 24-hour window
 # =============================================================================

@@ -36,7 +36,7 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends \
 # ── R package restore ─────────────────────────────────────────────────────────
 # Copy lockfile first so Docker can cache this expensive layer.
 # The renv::restore() step only re-runs when renv.lock changes.
-# lockfile — 182 packages, R 4.4.3
+# lockfile — 211 packages, R 4.4.3
 COPY renv.lock /tmp/renv.lock
 
 RUN R -e "\
@@ -59,27 +59,27 @@ RUN R -e "\
 # shiny::runApp() sets working dir here
 WORKDIR /srv/shiny-server
 
-# server.R, ui.R, model_prediction.R, gbfs_client.R
+# server.R, ui.R, server_helpers.R, model_prediction.R, gbfs_client.R, bigquery_client.R
 COPY shiny_app/ .
 
 # model_prediction.R references data files as bare filenames (no path prefix):
-#   read_csv("selected_cities.csv")    — line 384
-#   load_saved_model("model.csv")      — line 278
+#   read_csv("selected_cities.csv")
+#   load_saved_model("model.csv")
 # Both files must be in WORKDIR so they resolve correctly from the app's working directory.
 # linear regression coefficients
 COPY data/processed/model.csv     model.csv
 # city list with lat/lng coordinates
 COPY data/raw/selected_cities.csv selected_cities.csv
 
-# Per-city model factor weights for the "What drives demand" chart (exported by the ML repo, 2026-11-27).
+# Per-city model factor weights for the "What drives demand" chart (exported by the ML repo, v4.6.1).
 COPY data/processed/feature_importance.csv feature_importance.csv
 
 # Shiny default port
 EXPOSE 3838
 
 # Health check — polls the root path once the app is running
-# OPENWEATHER_KEY must be set at runtime for the app to serve real data;
-# without it the app will error, so the healthcheck will fail until the key is present.
+# Set OPENWEATHER_KEY at runtime for live weather; without it the app serves its
+# built-in demo forecast, so the health check passes either way.
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
     CMD curl -sf http://localhost:3838/ > /dev/null || exit 1
 

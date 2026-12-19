@@ -235,6 +235,11 @@ This separation reflects real-world machine learning workflows, where experiment
 bike-demand-prediction/
 │
 ├── README.md
+├── LICENSE                                     # All Rights Reserved (MIT up to v1.8.0)
+├── .github/workflows/ci.yml                    # 6-job CI pipeline
+├── renv.lock                                   # Pinned R packages (211)
+├── install_packages.R                          # Latest-CRAN alternative to renv::restore()
+├── requirements.txt                            # Pinned Python packages for the notebooks
 │
 ├── data/
 │   ├── raw/
@@ -292,7 +297,7 @@ bike-demand-prediction/
 │
 ├── results/
 │   ├── models/
-│   │   ├── my_trained_model.csv                # Model comparison table — all 6 evaluated models
+│   │   ├── my_trained_model.csv                # Model comparison table — all 6 evaluated models (Random Forest: mean of five seeds)
 │   │   ├── my_trained_model.rds                # Serialised Random Forest model object (R binary)
 │   │   └── final_bike_demand_model.pkl         # Serialised Random Forest model object (Python/joblib); gitignored, written by notebook 08
 │   └── screenshots/                            # v1.9.0 app, one per tab
@@ -303,7 +308,7 @@ bike-demand-prediction/
 │
 ├── config/                                     # ── Phase 7 configuration
 │   ├── cities.yaml                             # GBFS URLs, BigQuery datasets, timezones per city
-│   └── gcp_config.yaml                         # Pub/Sub topic, BigQuery dataset, local-mode paths
+│   └── gcp_config.yaml                         # Reference settings of the original Pub/Sub + Dataflow design
 │
 ├── shiny_app/                                  # ── Bikecast dashboard
 │   ├── ui.R

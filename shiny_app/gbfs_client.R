@@ -8,7 +8,7 @@
 # (UC2) tabs, and by the city drill-down map view.
 #
 # Three feed types are handled:
-#   "gbfs"          — standard GBFS v2 (NYC, Paris, Chicago)
+#   "gbfs"          — standard GBFS v2 (NYC, Washington DC, Paris, Chicago)
 #                     Two requests: station_information.json + station_status.json
 #                     Joined on station_id to produce one row per station
 #   "tfl"           — London TfL BikePoint API (proprietary format, single endpoint)

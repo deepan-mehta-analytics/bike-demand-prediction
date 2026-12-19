@@ -1,6 +1,8 @@
 # config/gcp_config.yaml
 # ──────────────────────────────────────────────────────────────────────────────
-# GCP project settings for the Pub/Sub + Dataflow streaming pipeline.
+# Reference settings for the original Pub/Sub + Dataflow streaming design (v1.2).
+# The live station feed now runs on the Cloud Run poller in bike-demand-ml-system,
+# which keeps its own config/gcp_config.yaml. The Shiny app does not read this file.
 #
 # LOCAL MODE  (USE_PUBSUB=false, default):
 #   - gbfs_to_pubsub.py writes JSON to data/live/<city>_station_status.json

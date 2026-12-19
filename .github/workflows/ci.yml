@@ -2,12 +2,16 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # Continuous Integration — Bike Demand Prediction
 #
-# Two independent jobs run in parallel:
-#   1. python-check  — install deps + import smoke test (< 2 min)
-#   2. r-check       — renv restore + library smoke test (< 5 min cached)
+# Six jobs; all start in parallel except shinytest2, which waits for testthat:
+#   1. python-check          — install deps + import smoke test (< 2 min)
+#   2. r-check               — renv restore + library smoke test (< 5 min cached)
+#   3. docker-compose-build  — build the Shiny image from Dockerfile.shiny
+#   4. testthat              — unit suite (164 tests)
+#   5. shinytest2            — browser-level AppDriver suite (6 tests, Chromium)
+#   6. runner-pin-guard      — fail on any moving *-latest runner label
 #
-# Neither job runs notebooks (too slow) or calls the OpenWeather API.
-# server.R is intentionally NOT sourced — it calls the weather API at startup.
+# No job runs the notebooks (too slow) or needs an OpenWeather key: the app's
+# built-in demo forecast supplies the weather in the browser tests.
 # ──────────────────────────────────────────────────────────────────────────────
 
 name: CI                                                   # workflow name shown in GitHub Actions tab
@@ -118,7 +122,7 @@ jobs:
             PPM  = paste0('https://packagemanager.posit.co/cran/__linux__/', system('lsb_release -cs', intern = TRUE), '/latest'),  # PPM first — fast Ubuntu binaries
             CRAN = 'https://cloud.r-project.org'                            # CRAN fallback — source for PPM gaps
           ))
-          renv::restore()                                                    # restore all 139 packages
+          renv::restore()                                                    # restore all 211 packages
           "
 
       - name: R library smoke test
@@ -156,7 +160,7 @@ jobs:
   # ── Job 3: Docker build smoke test ──────────────────────────────────────────
   # Validates that Dockerfile.shiny builds successfully on every push.
   # Uses docker/build-push-action with GitHub Actions cache so the expensive
-  # renv::restore() layer (~73 packages) is served from cache on subsequent runs
+  # renv::restore() layer (211 packages) is served from cache on subsequent runs
   # when renv.lock is unchanged.  First run after a cache miss is still slow;
   # subsequent runs drop from ~10–35 min to < 2 min.
   docker-compose-build:
@@ -180,7 +184,7 @@ jobs:
           cache-to: type=gha,mode=max                    # write all layers back to GHA cache after build
 
   # ── Job 4: testthat unit suite ───────────────────────────────────────────────
-  # Runs the 62-assertion testthat suite (20 model + 38 gbfs + 4 bigquery).
+  # Runs the testthat unit suite (164 tests / 356 assertions across 16 files).
   # Mirrors the r-check renv restore pattern (unset RENV_CONFIG_REPOS_OVERRIDE,
   # manual options(repos=...)) and shares the same renv cache key so whichever
   # of {r-check, testthat} runs second pulls from a warm cache.
@@ -265,7 +269,7 @@ jobs:
           Rscript tests/testthat.R                         # full suite; shinytest2 tests auto-skip (no Chrome)
 
   # ── Job 5: shinytest2 AppDriver golden-path suite ───────────────────────────
-  # Runs the 4 AppDriver integration tests in test-shinytest2-golden-path.R.
+  # Runs the 6 AppDriver integration tests in test-shinytest2-golden-path.R.
   # Requires Chromium — installed via apt before the R steps.
   # Shares the same renv cache key as r-check + testthat (same lockfile hash).
   # Runs after testthat passes; parallel with docker-compose-build.
@@ -344,7 +348,7 @@ jobs:
         run: |
           # Same runner as the testthat job (tests/testthat.R discovers all test-*.R files).
           # With Chromium installed + CHROMOTE_CHROME set, the skip guards in
-          # test-shinytest2-golden-path.R don't fire — the 4 AppDriver tests run.
+          # test-shinytest2-golden-path.R don't fire — the 6 AppDriver tests run.
           Rscript tests/testthat.R                          # 6 AppDriver tests expected to run (check the log: SKIP must not list golden-path)
 
   # ── Runner pin guard ────────────────────────────────────────────────────

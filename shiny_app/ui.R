@@ -6,7 +6,7 @@
 #   CENTRE — Leaflet map
 #   RIGHT  — when "All": city comparison bar chart + summary table
 #             when a city is selected: temperature trend, bike demand trend,
-#             humidity correlation (all with expand-to-modal buttons)
+#             what drives demand (all with expand-to-modal buttons)
 #
 # App defaults to Paris on launch so charts are visible immediately.
 # =============================================================================

@@ -13,8 +13,8 @@
 #   station_information.json  — static: station name, lat, lng, capacity
 #   station_status.json       — live: available_bikes, available_docks, is_renting
 #
-# GCP-ready: set USE_PUBSUB=true to stream station_status updates to Pub/Sub.
-# Local mode (USE_PUBSUB=false): station data written to data/live/ as JSON files.
+# Human-readable reference: the app's feed URLs live in shiny_app/gbfs_client.R.
+# Station history in BigQuery comes from the Cloud Run poller in bike-demand-ml-system.
 # ──────────────────────────────────────────────────────────────────────────────
 
 cities:

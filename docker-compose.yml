@@ -3,11 +3,11 @@
 # -----------------------------------------------------------------------------
 # Brings up the full Bikecast stack locally:
 #   - fastapi  : Python RF inference service (bike-demand-ml-system repo)
-#   - shiny    : R Shiny dashboard (this repo) — Dockerfile.shiny added Phase 7H
+#   - shiny    : R Shiny dashboard (this repo) — built from Dockerfile.shiny
 #
 # Usage:
-#   docker compose up fastapi          # start FastAPI only (Phase 7C)
-#   docker compose up                  # full stack (after Phase 7H Dockerfile.shiny)
+#   docker compose up fastapi          # start FastAPI only
+#   docker compose up                  # full stack (Shiny + FastAPI)
 #
 # Env vars expected in a .env file or shell:
 #   OPENWEATHER_KEY   — OpenWeather API key for the Shiny app
@@ -25,7 +25,8 @@ services:
     environment:
       - USE_PUBSUB=false                       # local mode: no GCP Pub/Sub billing
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/"]  # probe the root health endpoint
+      # probe the root endpoint with Python: the slim API image does not include curl
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/')"]
       interval: 10s                            # check every 10 seconds
       timeout: 5s                              # fail if no reply within 5 seconds
       retries: 3                               # mark unhealthy after 3 consecutive failures
@@ -35,7 +36,7 @@ services:
     image: bikecast-shiny:latest               # local image tag
     build:
       context: .                               # build from this repo root
-      dockerfile: Dockerfile.shiny             # added in Phase 7H
+      dockerfile: Dockerfile.shiny             # R Shiny image definition
     ports:
       - "3838:3838"                            # Shiny default port
     depends_on:
