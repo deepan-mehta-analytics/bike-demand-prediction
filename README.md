@@ -294,7 +294,7 @@ bike-demand-prediction/
 │   ├── models/
 │   │   ├── my_trained_model.csv                # Model comparison table — all 6 evaluated models
 │   │   ├── my_trained_model.rds                # Serialised Random Forest model object (R binary)
-│   │   └── final_bike_demand_model.pkl         # Serialised Random Forest model object (Python/joblib)
+│   │   └── final_bike_demand_model.pkl         # Serialised Random Forest model object (Python/joblib); gitignored, written by notebook 08
 │   └── screenshots/                            # v1.9.0 app, one per tab
 │       ├── live_map_find_a_bike.jpg
 │       ├── operator_rebalancing.jpg
@@ -596,7 +596,7 @@ SEOUL_API_KEY=your_actual_seoul_key_here
 
 Restart the Shiny app to pick up the new key. This is a runtime config change — no version bump, no code release, no Docker rebuild.
 
-> Note: the ML training pipeline (`bike-demand-ml-system` repo, Python `v4.5.2`) uses Seoul OA-15182 historical data from the same `data.seoul.go.kr` platform, but as a **public dataset download** that requires no authentication. The `SEOUL_API_KEY` here is only for the live-station endpoint.
+> Note: the ML training pipeline (`bike-demand-ml-system` repo, now at `v4.6.0`) uses Seoul OA-15182 historical data from the same `data.seoul.go.kr` platform, but as a **public dataset download** that requires no authentication. The `SEOUL_API_KEY` here is only for the live-station endpoint.
 
 ---
 
@@ -702,7 +702,7 @@ The capstone presentation covers the full pipeline from data collection through 
 - **GCP Stream tab requires service-account credentials** — `GOOGLE_APPLICATION_CREDENTIALS` env var must point to a GCP service-account JSON with BigQuery Job User + Data Viewer roles; tab gracefully shows 3-step setup instructions when not set, so the rest of the app is unaffected
 - **Rebalancing target fill is city-level** — since v1.9.0 each station's 30-minute outlook uses its own measured usual change, but the target fill (40 / 50 / 60%) still follows the city's next-slot demand; a per-station demand forecast is the production path (Roadmap)
 - **Usual change is an average** — the measured 30-minute change per station and hour comes from the last 7 days of snapshots (the BigQuery table keeps 7 days), so one-off events (a concert, a closed road, a public holiday) are not in it
-- **Measured thresholds sit at their floors for now** — the first calibration runs (5 days of December data) measured red 0 / green 3 bikes for all four polled cities, the lowest values the job allows; the numbers are real and will move as more history builds up
+- **Measured thresholds sit at their floors for now** — every calibration run so far (latest 2026-12-14, 6 days of data) measured red 0 / green 3 bikes for all four polled cities, the lowest values the job allows; the numbers are real and can move with the season
 - **Paris and Seoul use the capacity rule** — their stations are not polled into BigQuery, so they have no measured thresholds or usual change; the Operator falls back to the city forecast for them
 - **30-minute van assumption** — the Operator's outlook assumes a van can reach any station within 30 minutes; real travel times are not modelled
 - **renv library not included** — `renv/library/` is gitignored (platform-specific binaries); run `renv::restore()` to rebuild the local library from `renv.lock`
